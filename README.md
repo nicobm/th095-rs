@@ -104,10 +104,11 @@ titles/comments and plays the `thbgm.fmt` tracks, **Options** configures
 photo/aim/menu gamepad bindings, window mode and BGM/SFX volume, **Help** opens
 the original `help_XX.anm` pages, and **Quit** exits. Use the arrow keys to
 navigate, `Enter` / `Z` to confirm, and `Esc` / `X` to go back. During gameplay
-`Esc` opens the pause menu (Resume, Retry, Scene Select, Quit to Title); on
-player death or completing the photo quota the result screen reports score,
-best score, photos and attempts, and lets you retry or return to the menus.
-Progress, best scores, Best Shot files, `th095.cfg` and recorded replays
+`Esc` opens the pause menu (Resume, Retry, Quit to Title); on player death or
+completing the photo quota the result screen shows the original failure/success
+menu (retry, next scene, return to scene select, save replay) with score,
+high-score, total-score and slow-rate statistics on completion. Progress, best
+scores, Best Shot files, `th095.cfg` and recorded replays
 (`replay/th95_udXXXX.rpy`) are saved under the game folder.
 
 ### Controls
@@ -185,11 +186,11 @@ The title screen, scene select, music room, replay browser, options and help
 pages use the original `title.anm` artwork, scripts and `title_v.anm` version
 badge, with the original `mission.msg` mission text, `mission*.anm` cards,
 `fc*.anm` portraits, `bestshot/bs_*.dat` previews, `musiccmt.txt` track
-comments and `help_XX.anm` pages. The remaining original front-end pieces
-(the pause and result-screen ANM layouts) are still represented by
-functional Rust menus over the original scene catalog, save files, replay
-files and config fields; setting `TH095_GROUP` and `TH095_SCENE` still
-launches a scene directly.
+comments and `help_XX.anm` pages. The pause and result menus use the original
+`pause.anm` capture, title and option scripts. Replay slot selection/name entry
+and the result photo carousel remain simplified (recorded replays are
+auto-saved under `replay/th95_udXXXX.rpy`); setting `TH095_GROUP` and
+`TH095_SCENE` still launches a scene directly.
 
 ## Development
 

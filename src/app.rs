@@ -25,7 +25,9 @@ use crate::core::world::PhotoWorld;
 use crate::formats::anm::AnmFile;
 use crate::formats::cfg::Config;
 use crate::formats::ecl::PhotoEclFile;
-use crate::formats::score::ResultSaveData;
+use crate::formats::score::{
+    ResultSaveData, SCENE_SCORE_RECORD_MAGIC, SCENE_SCORE_RECORD_SIZE, SCENE_SCORE_RECORD_VERSION,
+};
 use crate::formats::replay::{
     Replay, ReplayFileHeader, ReplayInputData, ReplayInputFrame,
 };
@@ -126,6 +128,62 @@ const REPLAY_BROWSER_SLOT_COUNT: usize = REPLAY_BROWSER_PAGE_COUNT * REPLAY_BROW
 const REPLAY_BROWSER_OPEN_FRAMES: u32 = 30;
 const REPLAY_BROWSER_ANM_DISMISS: i16 = 1;
 const SOUND_INVALID: i32 = 0x25;
+const PAUSE_SCRIPT_PAUSE_CAPTURE: i32 = 0;
+const PAUSE_SCRIPT_FAILED_CAPTURE: i32 = 1;
+const PAUSE_SCRIPT_SUCCESS_CAPTURE: i32 = 2;
+const PAUSE_SCRIPT_PAUSE_TITLE: i32 = 3;
+const PAUSE_SCRIPT_PAUSE_RESUME: i32 = 4;
+const PAUSE_SCRIPT_PAUSE_RETRY: i32 = 5;
+const PAUSE_SCRIPT_PAUSE_QUIT: i32 = 6;
+const PAUSE_SCRIPT_FAILED_TITLE: i32 = 7;
+const PAUSE_SCRIPT_FAILED_RETRY: i32 = 8;
+const PAUSE_SCRIPT_FAILED_QUIT: i32 = 9;
+const PAUSE_SCRIPT_FAILED_SAVE_REPLAY: i32 = 10;
+const PAUSE_SCRIPT_SUCCESS_TITLE: i32 = 11;
+const PAUSE_SCRIPT_SUCCESS_RETRY: i32 = 12;
+const PAUSE_SCRIPT_SUCCESS_NEXT_SCENE: i32 = 13;
+const PAUSE_SCRIPT_SUCCESS_RETURN: i32 = 14;
+const PAUSE_SCRIPT_SUCCESS_SAVE_REPLAY: i32 = 15;
+const PAUSE_SCRIPT_PLAYBACK_RESULT_REPLAY: i32 = 19;
+const PAUSE_SCRIPT_PLAYBACK_RESULT_END: i32 = 20;
+const RESULT_VM_COUNT: usize = 21;
+const RESULT_VM_PAUSE_CAPTURE: usize = 0;
+const RESULT_VM_FAILED_CAPTURE: usize = 1;
+const RESULT_VM_SUCCESS_CAPTURE: usize = 2;
+const RESULT_VM_PAUSE_TITLE: usize = 3;
+const RESULT_VM_PAUSE_RESUME: usize = 4;
+const RESULT_VM_PAUSE_RETRY: usize = 5;
+const RESULT_VM_PAUSE_QUIT: usize = 6;
+const RESULT_VM_FAILED_TITLE: usize = 7;
+const RESULT_VM_FAILED_RETRY: usize = 8;
+const RESULT_VM_FAILED_QUIT: usize = 9;
+const RESULT_VM_FAILED_SAVE_REPLAY: usize = 10;
+const RESULT_VM_SUCCESS_TITLE: usize = 11;
+const RESULT_VM_SUCCESS_RETRY: usize = 12;
+const RESULT_VM_SUCCESS_NEXT_SCENE: usize = 13;
+const RESULT_VM_SUCCESS_RETURN: usize = 14;
+const RESULT_VM_SUCCESS_SAVE_REPLAY: usize = 15;
+const RESULT_VM_PLAYBACK_RESULT_REPLAY: usize = 19;
+const RESULT_VM_PLAYBACK_RESULT_END: usize = 20;
+const PAUSE_INTERRUPT_FADE_OUT: i16 = 1;
+const PAUSE_INTERRUPT_SELECT: i16 = 2;
+const PAUSE_INTERRUPT_DESELECT: i16 = 3;
+const RESULT_MENU_INPUT_DELAY_FRAMES: u32 = 10;
+const RESULT_DISABLED_ITEM_COLOR: u32 = 0x8000_0000;
+const RESULT_STATS_FADE_FRAMES: u32 = 30;
+const RESULT_STATS_FADE_DIVISOR: u32 = 32;
+const RESULT_NOTIFICATION_FRAMES: i32 = 120;
+const RESULT_STATS_X: f32 = 230.0;
+const RESULT_SCORE_Y: f32 = 40.0;
+const RESULT_HIGH_SCORE_Y: f32 = 54.0;
+const RESULT_TOTAL_SCORE_Y: f32 = 68.0;
+const RESULT_SLOW_RATE_Y: f32 = 82.0;
+const RESULT_SHOT_SCORE_Y: f32 = 290.0;
+const RESULT_MESSAGE_X: f32 = 212.0;
+const RESULT_MESSAGE_Y: f32 = 224.0;
+const RESULT_SLOW_RATE_COLOR: u32 = 0xffd0_d0e0;
+const RESULT_NOTICE_COLOR: u32 = 0xffff_ff00;
+const RESULT_NON_RECORD_PHOTO_MENU_KIND: u8 = 5;
 const HELP_SCRIPT_HEADING: i32 = 0x18;
 const HELP_SCRIPT_PAGE: i32 = 0x90;
 const HELP_SCRIPT_TOPIC_FIRST: i32 = 0x91;
@@ -373,6 +431,7 @@ struct Running {
     photo_loaded: Option<LoadedId>,
     title_loaded: Option<LoadedId>,
     title_v_loaded: Option<LoadedId>,
+    pause_loaded: Option<LoadedId>,
     title_vms: [u32; TITLE_VM_SCRIPT_COUNT],
     title_version_vm: u32,
     screen: Screen,
@@ -402,6 +461,13 @@ struct Running {
     scene_preview_text_vms: [u32; 3],
     scene_show_rates: bool,
     scene_details_visible: bool,
+    result_vms: [u32; RESULT_VM_COUNT],
+    result_kind: u8,
+    result_menu_first: usize,
+    result_menu_count: usize,
+    result_next_disabled: bool,
+    result_replay_restart: Option<Replay>,
+    result_notification_timer: i32,
     music_entries: Vec<MusicRoomEntry>,
     music_description_vms: [u32; 8],
     music_state: u8,
@@ -461,6 +527,7 @@ impl Running {
         let photo_loaded = load_slot(9, "photo.anm")?;
         let title_loaded = load_slot(11, "title.anm")?;
         let title_v_loaded = load_slot(12, "title_v.anm")?;
+        let pause_loaded = load_slot(10, "pause.anm")?;
         world.text_anm = text_loaded;
         world.ascii_anm = ascii_loaded;
         world.capture_anm = capture_loaded;
@@ -526,6 +593,7 @@ impl Running {
             photo_loaded,
             title_loaded,
             title_v_loaded,
+            pause_loaded,
             title_vms: [0; TITLE_VM_SCRIPT_COUNT],
             title_version_vm: 0,
             screen,
@@ -555,6 +623,13 @@ impl Running {
             scene_preview_text_vms: [0; 3],
             scene_show_rates: false,
             scene_details_visible: true,
+            result_vms: [0; RESULT_VM_COUNT],
+            result_kind: 0,
+            result_menu_first: 0,
+            result_menu_count: 0,
+            result_next_disabled: false,
+            result_replay_restart: None,
+            result_notification_timer: 0,
             music_entries,
             music_description_vms: [0; 8],
             music_state: 0,
@@ -1228,19 +1303,270 @@ impl Running {
         }
     }
 
+    fn set_anm_texture(
+        &mut self,
+        loaded: LoadedId,
+        index: usize,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        label: &str,
+    ) {
+        let Some(texture) = self
+            .world
+            .anm
+            .loaded(loaded)
+            .and_then(|anm| anm.textures.get(index))
+            .copied()
+        else {
+            return;
+        };
+        self.recorder.set_texture(
+            texture,
+            TextureData {
+                width,
+                height,
+                rgba: rgba.into(),
+                label: Some(label.to_owned()),
+            },
+        );
+    }
+
+    fn capture_result_background(&mut self) {
+        let Some(loaded) = self.pause_loaded else {
+            return;
+        };
+        let frame = self.gfx.read_frame().ok().map(|img| {
+            let (w, h) = (img.width(), img.height());
+            (w, h, img.into_raw())
+        });
+        let source = frame.or_else(|| {
+            self.world.last_frame_rgba.as_ref().map(|rgba| {
+                (
+                    self.world.last_frame_width,
+                    self.world.last_frame_height,
+                    rgba.clone(),
+                )
+            })
+        });
+        let mut out = vec![0u8; 128 * 128 * 4];
+        if let Some((sw, sh, data)) = source {
+            let sw = sw as usize;
+            let sh = sh as usize;
+            if sw > 0 && sh > 0 && data.len() >= sw * sh * 4 {
+                let left = 128.min(sw.saturating_sub(1));
+                let top = 16.min(sh.saturating_sub(1));
+                let right = 512.min(sw);
+                let bottom = 464.min(sh);
+                let crop_w = right.saturating_sub(left).max(1);
+                let crop_h = bottom.saturating_sub(top).max(1);
+                for y in 0..128usize {
+                    let sy = top + (y * crop_h / 128).min(crop_h - 1);
+                    for x in 0..128usize {
+                        let sx = left + (x * crop_w / 128).min(crop_w - 1);
+                        let si = (sy * sw + sx) * 4;
+                        let di = (y * 128 + x) * 4;
+                        if si + 4 <= data.len() {
+                            out[di..di + 4].copy_from_slice(&data[si..si + 4]);
+                        }
+                    }
+                }
+            }
+        }
+        self.set_anm_texture(loaded, 0, 128, 128, out, "result_capture");
+    }
+
+    fn create_result_vm(&mut self, slot: usize, script: i32) {
+        let Some(loaded) = self.pause_loaded else {
+            return;
+        };
+        if slot >= RESULT_VM_COUNT {
+            return;
+        }
+        let id = self.world.anm.create_vm_variant0(loaded, script, 0);
+        self.result_vms[slot] = id;
+    }
+
+    fn update_result_selection(&mut self, first: usize, count: usize, selected: usize) {
+        for i in 0..count {
+            let slot = first + i;
+            let Some(&id) = self.result_vms.get(slot) else {
+                continue;
+            };
+            if id == 0 {
+                continue;
+            }
+            let interrupt = if i == selected {
+                PAUSE_INTERRUPT_SELECT
+            } else {
+                PAUSE_INTERRUPT_DESELECT
+            };
+            self.world.anm.set_pending_interrupt(id, interrupt);
+        }
+    }
+
+    fn enter_pause_menu(&mut self) {
+        if self.pause_loaded.is_none() {
+            self.screen = Screen::Paused;
+            self.menu_selection = 0;
+            return;
+        }
+        self.result_vms = [0; RESULT_VM_COUNT];
+        self.capture_result_background();
+        self.create_result_vm(RESULT_VM_PAUSE_CAPTURE, PAUSE_SCRIPT_PAUSE_CAPTURE);
+        self.create_result_vm(RESULT_VM_PAUSE_TITLE, PAUSE_SCRIPT_PAUSE_TITLE);
+        self.create_result_vm(RESULT_VM_PAUSE_RESUME, PAUSE_SCRIPT_PAUSE_RESUME);
+        self.create_result_vm(RESULT_VM_PAUSE_RETRY, PAUSE_SCRIPT_PAUSE_RETRY);
+        self.create_result_vm(RESULT_VM_PAUSE_QUIT, PAUSE_SCRIPT_PAUSE_QUIT);
+        self.result_kind = 1;
+        self.result_menu_first = RESULT_VM_PAUSE_RESUME;
+        self.result_menu_count = 3;
+        self.result_next_disabled = false;
+        self.menu_selection = 0;
+        self.screen = Screen::Paused;
+    }
+
+    fn finish_pause_resume(&mut self) {
+        for &id in &self.result_vms {
+            if id != 0 {
+                self.world.anm.set_pending_interrupt(id, PAUSE_INTERRUPT_FADE_OUT);
+            }
+        }
+        self.result_vms = [0; RESULT_VM_COUNT];
+        self.result_kind = 0;
+        self.screen = Screen::Playing;
+        self.menu_selection = 0;
+    }
+
+    fn move_result_cursor(&mut self, delta: isize) -> bool {
+        if self.result_menu_count == 0 {
+            return false;
+        }
+        let previous = self.menu_selection;
+        let count = self.result_menu_count as isize;
+        let mut next = self.menu_selection as isize;
+        for _ in 0..self.result_menu_count {
+            next = (next + delta).rem_euclid(count);
+            let disabled_next = self.result_next_disabled && next == 1 && self.result_kind == 3;
+            if !disabled_next {
+                break;
+            }
+        }
+        self.menu_selection = next as usize;
+        if self.menu_selection != previous {
+            self.play_cue(SOUND_MOVE_MENU);
+            self.update_result_selection(
+                self.result_menu_first,
+                self.result_menu_count,
+                self.menu_selection,
+            );
+            true
+        } else {
+            false
+        }
+    }
+
     fn enter_result(&mut self) {
         let playback = self.replay_playback.is_some();
+        let replay_restart = self.replay_playback.clone();
+        let success = self.world.task.photo_limit_transition_complete
+            && !self.world.task.player_death_transition_complete;
         self.replay_playback = None;
         self.replay_frame = 0;
         if !playback {
+            if success {
+                let index = self.world.best_shot_index;
+                if let Some(entry) = self.world.save_data.score_entries.get_mut(index) {
+                    entry.record_header.magic = SCENE_SCORE_RECORD_MAGIC;
+                    entry.record_header.version = SCENE_SCORE_RECORD_VERSION;
+                    entry.record_header.size = SCENE_SCORE_RECORD_SIZE as u32;
+                    entry.index = index as i32;
+                    entry.flag_bits.set_captured(true);
+                    if entry.score < self.world.task.score {
+                        entry.score = self.world.task.score;
+                        entry.high_score_slow_rate = 100.0;
+                    }
+                }
+            }
             self.save_progress();
             self.write_recorded_replay();
         }
         self.replay_recording = None;
+        self.result_cleared = success;
+        self.result_replay_restart = if playback { replay_restart } else { None };
+        self.result_notification_timer = 0;
+        self.result_vms = [0; RESULT_VM_COUNT];
+        self.result_next_disabled = false;
+        if self.pause_loaded.is_some() {
+            self.capture_result_background();
+            if playback {
+                if success {
+                    self.create_result_vm(RESULT_VM_SUCCESS_CAPTURE, PAUSE_SCRIPT_SUCCESS_CAPTURE);
+                    self.create_result_vm(RESULT_VM_SUCCESS_TITLE, PAUSE_SCRIPT_SUCCESS_TITLE);
+                    self.result_kind = RESULT_NON_RECORD_PHOTO_MENU_KIND;
+                } else {
+                    self.create_result_vm(RESULT_VM_FAILED_CAPTURE, PAUSE_SCRIPT_FAILED_CAPTURE);
+                    self.create_result_vm(RESULT_VM_FAILED_TITLE, PAUSE_SCRIPT_FAILED_TITLE);
+                    self.result_kind = 4;
+                }
+                self.create_result_vm(
+                    RESULT_VM_PLAYBACK_RESULT_REPLAY,
+                    PAUSE_SCRIPT_PLAYBACK_RESULT_REPLAY,
+                );
+                self.create_result_vm(
+                    RESULT_VM_PLAYBACK_RESULT_END,
+                    PAUSE_SCRIPT_PLAYBACK_RESULT_END,
+                );
+                self.result_menu_first = RESULT_VM_PLAYBACK_RESULT_REPLAY;
+                self.result_menu_count = 2;
+                self.menu_selection = 1;
+            } else if success {
+                self.create_result_vm(RESULT_VM_SUCCESS_CAPTURE, PAUSE_SCRIPT_SUCCESS_CAPTURE);
+                self.create_result_vm(RESULT_VM_SUCCESS_TITLE, PAUSE_SCRIPT_SUCCESS_TITLE);
+                self.create_result_vm(RESULT_VM_SUCCESS_RETRY, PAUSE_SCRIPT_SUCCESS_RETRY);
+                self.create_result_vm(
+                    RESULT_VM_SUCCESS_NEXT_SCENE,
+                    PAUSE_SCRIPT_SUCCESS_NEXT_SCENE,
+                );
+                self.create_result_vm(RESULT_VM_SUCCESS_RETURN, PAUSE_SCRIPT_SUCCESS_RETURN);
+                self.create_result_vm(
+                    RESULT_VM_SUCCESS_SAVE_REPLAY,
+                    PAUSE_SCRIPT_SUCCESS_SAVE_REPLAY,
+                );
+                if let Some(scene) = SCENE_DEFINITIONS.get(self.world.scene_index) {
+                    self.result_next_disabled =
+                        scene.scene >= scene_groups()[scene.group].len().saturating_sub(1);
+                }
+                if self.result_next_disabled {
+                    let id = self.result_vms[RESULT_VM_SUCCESS_NEXT_SCENE];
+                    if let Some(vm) = self.world.anm.get_vm_mut(id) {
+                        vm.primary_color =
+                            crate::core::types::Color::from_argb(RESULT_DISABLED_ITEM_COLOR);
+                    }
+                }
+                self.result_kind = 3;
+                self.result_menu_first = RESULT_VM_SUCCESS_RETRY;
+                self.result_menu_count = 4;
+                self.menu_selection = 2;
+            } else {
+                self.create_result_vm(RESULT_VM_FAILED_CAPTURE, PAUSE_SCRIPT_FAILED_CAPTURE);
+                self.create_result_vm(RESULT_VM_FAILED_TITLE, PAUSE_SCRIPT_FAILED_TITLE);
+                self.create_result_vm(RESULT_VM_FAILED_RETRY, PAUSE_SCRIPT_FAILED_RETRY);
+                self.create_result_vm(RESULT_VM_FAILED_QUIT, PAUSE_SCRIPT_FAILED_QUIT);
+                self.create_result_vm(
+                    RESULT_VM_FAILED_SAVE_REPLAY,
+                    PAUSE_SCRIPT_FAILED_SAVE_REPLAY,
+                );
+                self.result_kind = 2;
+                self.result_menu_first = RESULT_VM_FAILED_RETRY;
+                self.result_menu_count = 3;
+                self.menu_selection = 0;
+            }
+        } else {
+            self.result_kind = 0;
+            self.menu_selection = 0;
+        }
         self.screen = Screen::Result;
-        self.menu_selection = 0;
-        self.result_cleared = self.world.task.photo_limit_transition_complete
-            && !self.world.task.player_death_transition_complete;
         self.audio.stop_bgm();
     }
 
@@ -3063,6 +3389,51 @@ impl Running {
     }
 
     fn step_paused(&mut self) {
+        if self.result_kind != 1 || self.pause_loaded.is_none() {
+            self.step_paused_fallback();
+            return;
+        }
+        if self.screen_timer < RESULT_MENU_INPUT_DELAY_FRAMES {
+            return;
+        }
+        if self.screen_timer == RESULT_MENU_INPUT_DELAY_FRAMES {
+            self.update_result_selection(self.result_menu_first, self.result_menu_count, self.menu_selection);
+        }
+        if self.menu_nav() & UP != 0 {
+            self.move_result_cursor(-1);
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.move_result_cursor(1);
+        }
+        if self.menu_cancel() {
+            self.play_cue(SOUND_BACK);
+            self.finish_pause_resume();
+            return;
+        }
+        if self.menu_confirm() {
+            match self.menu_selection {
+                0 => {
+                    self.play_cue(SOUND_BACK);
+                    self.finish_pause_resume();
+                }
+                1 => {
+                    self.play_cue(SOUND_SELECT);
+                    self.result_kind = 0;
+                    self.result_vms = [0; RESULT_VM_COUNT];
+                    self.retry_scene();
+                }
+                2 => {
+                    self.play_cue(SOUND_SELECT);
+                    self.result_kind = 0;
+                    self.result_vms = [0; RESULT_VM_COUNT];
+                    self.return_to_title();
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn step_paused_fallback(&mut self) {
         let items = 4;
         if self.menu_nav() & UP != 0 {
             self.menu_selection = (self.menu_selection + items - 1) % items;
@@ -3085,6 +3456,104 @@ impl Running {
     }
 
     fn step_result(&mut self) {
+        if self.pause_loaded.is_none() || self.result_kind == 0 {
+            self.step_result_fallback();
+            return;
+        }
+        if self.screen_timer < RESULT_MENU_INPUT_DELAY_FRAMES {
+            return;
+        }
+        if self.screen_timer == RESULT_MENU_INPUT_DELAY_FRAMES {
+            self.update_result_selection(self.result_menu_first, self.result_menu_count, self.menu_selection);
+        }
+        if self.menu_nav() & UP != 0 {
+            self.move_result_cursor(-1);
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.move_result_cursor(1);
+        }
+        if self.input.pressed & (ENTER | PHOTO) == 0 {
+            return;
+        }
+        match self.result_kind {
+            2 => match self.menu_selection {
+                0 => {
+                    self.play_cue(SOUND_BACK);
+                    self.result_kind = 0;
+                    self.retry_scene();
+                }
+                1 => {
+                    self.play_cue(SOUND_SELECT);
+                    self.result_kind = 0;
+                    self.return_to_scene_select();
+                }
+                _ => {
+                    self.play_cue(SOUND_SELECT);
+                    self.result_notification_timer = RESULT_NOTIFICATION_FRAMES;
+                }
+            },
+            3 => match self.menu_selection {
+                0 => {
+                    self.play_cue(SOUND_SELECT);
+                    self.result_kind = 0;
+                    self.retry_scene();
+                }
+                1 => {
+                    if !self.result_next_disabled {
+                        self.play_cue(SOUND_SELECT);
+                        if let Some(scene) = SCENE_DEFINITIONS.get(self.world.scene_index).copied() {
+                            let next_scene = scene.scene + 1;
+                            if let Some(index) = SCENE_DEFINITIONS
+                                .iter()
+                                .position(|def| def.group == scene.group && def.scene == next_scene)
+                            {
+                                self.world.save_data.profile.last_selected_scene = next_scene as i16;
+                                self.result_kind = 0;
+                                self.start_scene_index(index);
+                            }
+                        }
+                    }
+                }
+                2 => {
+                    self.play_cue(SOUND_SELECT);
+                    self.result_kind = 0;
+                    self.return_to_scene_select();
+                }
+                _ => {
+                    self.play_cue(SOUND_SELECT);
+                    self.result_notification_timer = RESULT_NOTIFICATION_FRAMES;
+                }
+            },
+            4 | 5 => match self.menu_selection {
+                0 => {
+                    let replay = self.result_replay_restart.clone();
+                    let Some(replay) = replay else {
+                        self.result_kind = 0;
+                        self.reenter_replay_browser();
+                        return;
+                    };
+                    let scene_index = SCENE_DEFINITIONS
+                        .iter()
+                        .position(|d| {
+                            d.score_entry_index == replay.input.score_entry_index as usize
+                                || (d.group as i8 == replay.input.scene_group
+                                    && d.scene as i8 == replay.input.scene_index)
+                        })
+                        .unwrap_or(self.world.scene_index);
+                    self.result_kind = 0;
+                    self.start_scene_index_with_replay(scene_index, Some(replay));
+                }
+                1 => {
+                    self.result_kind = 0;
+                    self.reenter_replay_browser();
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn step_result_fallback(&mut self) {
         let items = 3;
         if self.menu_nav() & UP != 0 {
             self.menu_selection = (self.menu_selection + items - 1) % items;
@@ -3131,7 +3600,13 @@ impl Running {
             .ascii
             .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
         if show_overlay {
-            self.draw_pause_overlay();
+            if self.result_kind == 1 && self.pause_loaded.is_some() {
+                for layer in 0..9 {
+                    self.world.anm.draw_layer(layer, &mut self.recorder);
+                }
+            } else {
+                self.draw_pause_overlay();
+            }
         }
         if let Err(e) = self.gfx.render(&self.recorder) {
             log::error!("render failed: {e:#}");
@@ -3444,6 +3919,119 @@ impl Running {
     }
 
     fn draw_result_menu(&mut self) {
+        if self.pause_loaded.is_some() && self.result_kind != 0 {
+            self.recorder.begin_frame();
+            let clear = [0, 0, 0, 255];
+            self.recorder.clear_color = clear;
+            self.recorder.clear(Rect::FULL, clear);
+            for layer in 0..9 {
+                self.world.anm.draw_layer(layer, &mut self.recorder);
+            }
+            if self.result_kind == 3 || self.result_kind == RESULT_NON_RECORD_PHOTO_MENU_KIND {
+                self.world.ascii.strings.clear();
+                self.world.ascii.scale_x = 1.0;
+                self.world.ascii.scale_y = 1.0;
+                if self.result_kind == 3 {
+                    let alpha = if self.screen_timer < RESULT_STATS_FADE_FRAMES {
+                        ((self.screen_timer * 255) / RESULT_STATS_FADE_DIVISOR).min(255)
+                    } else {
+                        255
+                    };
+                    let base_color = (alpha << 24) | 0x00ff_ffff;
+                    let total_score: i32 = self
+                        .world
+                        .save_data
+                        .score_entries
+                        .iter()
+                        .map(|e| e.score)
+                        .sum();
+                    let high = self
+                        .world
+                        .save_data
+                        .score_entries
+                        .get(self.world.best_shot_index)
+                        .map_or(0, |e| e.score);
+                    let slow = self
+                        .world
+                        .save_data
+                        .score_entries
+                        .get(self.world.best_shot_index)
+                        .map_or(0.0, |e| e.high_score_slow_rate);
+                    let score = self.world.task.score;
+                    let best_slot = self.world.stage.find_best_shot();
+                    let shot_score = if best_slot >= 0 {
+                        self.world
+                            .stage
+                            .slots
+                            .get(best_slot as usize)
+                            .map_or(0, |slot| slot.score)
+                    } else {
+                        0
+                    };
+                    let add = |ascii: &mut crate::core::ascii::AsciiManager,
+                               x: f32,
+                               y: f32,
+                               text: String,
+                               color: u32| {
+                        ascii.color = color;
+                        ascii.add_string(crate::core::types::Float3::new(x, y, 0.0), text);
+                    };
+                    add(
+                        &mut self.world.ascii,
+                        RESULT_STATS_X,
+                        RESULT_SHOT_SCORE_Y,
+                        format!("  Best Shot   {:06}", shot_score),
+                        base_color,
+                    );
+                    add(
+                        &mut self.world.ascii,
+                        RESULT_STATS_X,
+                        RESULT_SCORE_Y,
+                        format!("      Score  {:07}", score),
+                        base_color,
+                    );
+                    add(
+                        &mut self.world.ascii,
+                        RESULT_STATS_X,
+                        RESULT_HIGH_SCORE_Y,
+                        format!(" High Score  {:07}", high),
+                        base_color,
+                    );
+                    add(
+                        &mut self.world.ascii,
+                        RESULT_STATS_X,
+                        RESULT_TOTAL_SCORE_Y,
+                        format!("Total Score {:08}", total_score),
+                        base_color,
+                    );
+                    let slow_color = (alpha << 24) | (RESULT_SLOW_RATE_COLOR & 0x00ff_ffff);
+                    add(
+                        &mut self.world.ascii,
+                        RESULT_STATS_X,
+                        RESULT_SLOW_RATE_Y,
+                        format!("  Slow Rate      {:2.0}%", slow),
+                        slow_color,
+                    );
+                }
+                if self.result_notification_timer > 0 {
+                    self.world.ascii.color = RESULT_NOTICE_COLOR;
+                    self.world.ascii.add_string(
+                        crate::core::types::Float3::new(RESULT_MESSAGE_X, RESULT_MESSAGE_Y, 0.0),
+                        "Replay Saved!",
+                    );
+                    self.result_notification_timer -= 1;
+                }
+                self.world.ascii.color = 0xffff_ffff;
+                self.world
+                    .ascii
+                    .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
+            }
+            return;
+        }
+        self.draw_result_menu_fallback();
+    }
+
+    fn draw_result_menu_fallback(&mut self) {
         self.draw_menu_theme();
         self.push_centered(60.0, "RESULT", 0xffe9b0, 255, 1.55);
         let scene = SCENE_DEFINITIONS
@@ -3481,13 +4069,7 @@ impl Running {
             format!("Attempts: {}", entry.attempt_count),
         ];
         for (i, line) in score_lines.iter().enumerate() {
-            self.push_centered(
-                178.0 + i as f32 * 25.0,
-                line,
-                0xd8d8e0,
-                255,
-                0.95,
-            );
+            self.push_centered(178.0 + i as f32 * 25.0, line, 0xd8d8e0, 255, 0.95);
         }
         let items = ["Retry", "Scene Select", "Quit to Title"];
         for (i, item) in items.iter().enumerate() {
@@ -3782,8 +4364,7 @@ impl Running {
             }
         }
         if self.input.pressed & PAUSE != 0 {
-            self.screen = Screen::Paused;
-            self.menu_selection = 0;
+            self.enter_pause_menu();
             return;
         }
         if self.replay_playback.is_some() {
@@ -3830,6 +4411,9 @@ impl Running {
             if self.title_loaded.is_some() {
                 self.sync_title_backgrounds();
             }
+        } else if self.screen == Screen::Paused && self.result_kind != 0 {
+            self.world.anm.update_primary();
+            self.world.anm.update_secondary();
         }
         match self.screen {
             Screen::Title => self.step_title(),
