@@ -2,9 +2,13 @@
 //! breakdown display VMs, best-shot metadata and pixel capture.
 
 use crate::core::anm::{AnmManager, AnmVm, LoadedId};
+use crate::core::front::{
+    PHOTO_FRONT_SCRIPT_CAPTURED_STAR, PHOTO_FRONT_SCRIPT_CAPTURE_STAR_GLINT,
+    PHOTO_FRONT_SCRIPT_EMPTY_STAR,
+};
 use crate::core::player::{
     PHOTO_ANM_SPRITE_DIGIT_ZERO, PHOTO_ANM_SCRIPT_CAPTURE_SCORE_DIGIT,
-    PHOTO_ANM_SCRIPT_SCORE_BREAKDOWN, PhotoPlayer, photo_to_screen,
+    PHOTO_ANM_SCRIPT_SCORE_BREAKDOWN, PhotoPlayer, photo_to_screen, rotate,
 };
 use crate::core::screen_effect::{ScreenEffect, ScreenEffectType};
 use crate::core::task::{PhotoTask, ReplayMode};
@@ -151,6 +155,7 @@ pub struct PhotoStage {
     pub display_boundary: Float3,
     pub score_multiplier: f32,
     pub anm: Option<LoadedId>,
+    pub front_anm: Option<LoadedId>,
     pub capturing: bool,
     pub blank_capture: bool,
     pub first_capture_frame: bool,
@@ -178,6 +183,7 @@ impl PhotoStage {
             display_boundary: Float3::ZERO,
             score_multiplier: 1.0,
             anm: None,
+            front_anm: None,
             capturing: false,
             blank_capture: false,
             first_capture_frame: false,
@@ -466,6 +472,29 @@ impl PhotoStage {
         let Some(photo_anm) = self.anm else {
             return;
         };
+        if self.capture.entry_vms[0] == 0
+            && player.camera.photo_limit > 0
+            && let Some(front_anm) = self.front_anm
+        {
+            for index in 0..(player.camera.photo_limit as usize).min(self.capture.entry_vms.len()) {
+                let target = Float3::new(
+                    if index < PHOTO_ALBUM_ROWS {
+                        PHOTO_ALBUM_LEFT_X
+                    } else {
+                        PHOTO_ALBUM_RIGHT_X
+                    },
+                    PHOTO_ALBUM_STAR_BOTTOM_Y
+                        - (index % PHOTO_ALBUM_ROWS) as f32 * PHOTO_ALBUM_ROW_SPACING,
+                    0.0,
+                );
+                self.capture.entry_vms[index] = anm.create_vm_at_screen(
+                    front_anm,
+                    PHOTO_FRONT_SCRIPT_EMPTY_STAR,
+                    target,
+                    0,
+                );
+            }
+        }
         for slot in &mut self.slots {
             for vm in &mut slot.primary_vms {
                 anm.execute_standalone_vm(vm);
@@ -473,10 +502,6 @@ impl PhotoStage {
             for vm in &mut slot.overlay_vms {
                 anm.execute_standalone_vm(vm);
             }
-        }
-        if self.capture.entry_vms[0] == 0 && player.camera.get_photo_limit() > 0 {
-            // Captured star entry VMs are created lazily; visual stars are
-            // created by the front manager in the app if available.
         }
         if self.capturing {
             match self.capture_frame {
@@ -631,7 +656,64 @@ impl PhotoStage {
                         self.clear_bullets_requested = true;
                     }
                 }
+                PHOTO_CAPTURE_ENTRY_INTERRUPT_FRAME => {
+                    if !self.blank_capture && self.capture.slot != PHOTO_STAGE_UNNUMBERED_CAPTURE_SLOT {
+                        let closing = (player.camera.photo_index - 1).max(0) as usize;
+                        if let Some(&id) = self.capture.entry_vms.get(closing)
+                            && id != 0
+                        {
+                            anm.set_pending_interrupt(id, crate::core::front::PHOTO_FRONT_STAR_FADE_OUT);
+                        }
+                    }
+                }
                 PHOTO_CAPTURE_FINISH_FRAME => {
+                    if !self.blank_capture
+                        && self.capture.slot != PHOTO_STAGE_UNNUMBERED_CAPTURE_SLOT
+                        && let Some(front_anm) = self.front_anm
+                    {
+                        let entry_index = (player.camera.photo_index - 1).max(0) as usize;
+                        if let Some(&old_id) = self.capture.entry_vms.get(entry_index)
+                            && old_id != 0
+                        {
+                            anm.set_pending_interrupt(
+                                old_id,
+                                crate::core::front::PHOTO_FRONT_STAR_FADE_OUT,
+                            );
+                        }
+                        let completed_id = self.captured_photo_vms
+                            .get(self.capture.slot)
+                            .copied()
+                            .unwrap_or(0);
+                        let (height, rotation, center) = anm
+                            .get_vm_mut(completed_id)
+                            .map(|vm| (vm.sprite_height, vm.rotation.z, vm.position))
+                            .unwrap_or((0.0, 0.0, Float3::ZERO));
+                        let local = Float3::new(
+                            0.0,
+                            -height * PHOTO_ALBUM_STAR_RAISE_RATE / 2.0,
+                            0.0,
+                        );
+                        let mut slot_position = Float3::ZERO;
+                        rotate(&mut slot_position, local, rotation);
+                        slot_position = slot_position.add(center);
+                        let new_id = anm.create_vm_at_screen(
+                            front_anm,
+                            PHOTO_FRONT_SCRIPT_CAPTURED_STAR,
+                            slot_position,
+                            0,
+                        );
+                        if let Some(slot) = self.capture.entry_vms.get_mut(entry_index) {
+                            *slot = new_id;
+                        }
+                        let mut glint_position = slot_position;
+                        glint_position.y -= PHOTO_ALBUM_GLINT_RAISE;
+                        let _ = anm.create_vm_at_screen(
+                            front_anm,
+                            PHOTO_FRONT_SCRIPT_CAPTURE_STAR_GLINT,
+                            glint_position,
+                            0,
+                        );
+                    }
                     task.captured_photo_active = false;
                     self.capturing = false;
                 }

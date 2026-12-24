@@ -824,6 +824,7 @@ impl Running {
         self.world
             .front
             .initialize(&mut self.world.anm, front_loaded, scene.front_script_index, false, false);
+        self.world.stage.front_anm = Some(front_loaded);
 
         self.world.task = PhotoTask::new();
         self.world.task.best_shot_index = scene.score_entry_index as i32;

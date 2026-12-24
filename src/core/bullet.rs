@@ -604,7 +604,7 @@ impl PhotoBullet {
                     self.state = PHOTO_BULLET_STATE_DESPAWN_TRANSITION;
                 }
                 PHOTO_BULLET_TRANSFORM_PLAY_SOUND => {
-                    let _ = sound;
+                    sound.queue_cue(record.payload.i2(), self.position.x);
                     self.transform_index += 1;
                     continue;
                 }
