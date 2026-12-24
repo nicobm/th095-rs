@@ -904,7 +904,7 @@ impl Running {
         let best = save
             .score_entries
             .get(self.world.best_shot_index)
-            .map_or(0, |e| e.score_breakdown.final_score);
+            .map_or(0, |e| e.score);
         let hi = best.max(task.score);
         let camera = &self.world.player.camera;
         let mut gui = |x: f32, y: f32, text: String, color: u32| {
@@ -917,7 +917,7 @@ impl Running {
         let opacity: u32 = if y < 64.0 {
             0x40
         } else if y < 128.0 {
-            (64.0 + (y - 64.0) * (0xff - 0x40) as f32 / 64.0) as u32
+            ((((y - 64.0) as u32) * (0xff - 0x40)) >> 6) + 0x40
         } else {
             0xff
         };

@@ -840,9 +840,6 @@ impl PhotoStage {
 
 fn set_display_alpha(vm: &mut AnmVm, final_alpha: u8) {
     let initial = vm.primary_color.a;
-    vm.primary_color_interpolation.duration = PHOTO_SCORE_ROW_FADE_FRAMES;
-    vm.primary_color_interpolation.mode = 0;
-    vm.primary_color_interpolation.initial = crate::core::types::Int3::new(0, 0, 0);
     vm.primary_alpha_interpolation.duration = PHOTO_SCORE_ROW_FADE_FRAMES;
     vm.primary_alpha_interpolation.mode = 0;
     vm.primary_alpha_interpolation.initial = i32::from(initial);

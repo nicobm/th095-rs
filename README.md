@@ -38,7 +38,7 @@ external helper binaries.
 The deterministic gameplay core (ECL virtual machine, enemy/bullet/laser/item
 managers, camera and photo capture, stage rendering data, score and replay
 formats) is separated from windowing, rendering, audio, and file I/O so it can
-be tested headlessly.
+be driven deterministically and covered by unit tests.
 
 ## Install
 
@@ -153,10 +153,10 @@ Environment variables (all optional):
 | `TH095_BACKEND` | Force `gl` (or another wgpu backend) |
 | `TH095_NO_GAMEPAD` | Disable joystick scanning |
 
-For example, a headless capture run:
+For example, a scripted windowed capture run:
 
 ```sh
-TH095_HEADLESS=1 TH095_FAST_FRAMES=1 TH095_EXIT_AFTER_FRAMES=300 \
+TH095_FAST_FRAMES=1 TH095_EXIT_AFTER_FRAMES=300 \
 TH095_GROUP=0 TH095_SCENE=0 TH095_INPUT="220:3,8:2,1:0,60:0" TH095_NO_AUDIO=1 \
 TH095_DUMP_FRAME=/tmp/th095.png TH095_DUMP_AT_FRAME=245 \
 ./target/release/th095 --assets /path/to/extracted-th095
@@ -192,8 +192,9 @@ comments and `help_XX.anm` pages. The pause and result menus use the original
 `pause.anm` capture, title and option scripts, including the numbered replay
 slot selector, replay-name entry keyboard and the success-result photo carousel
 with `S`-key Best Shot overwrite. Title attract playback rotates the bundled
-`demo0.rpy`–`demo2.rpy` replays after idle time. The downscaled result capture
-background remains simplified; setting `TH095_GROUP` and `TH095_SCENE` still
+`demo0.rpy`–`demo2.rpy` replays after idle time. Pause/result backgrounds copy
+the playfield through the original 128×128 point downscale, and replay playback
+shows the stored FPS sample. Setting `TH095_GROUP` and `TH095_SCENE` still
 launches a scene directly.
 
 ## Development
