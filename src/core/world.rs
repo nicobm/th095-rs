@@ -142,7 +142,7 @@ impl PhotoWorld {
             last_frame_width: 0,
             last_frame_height: 0,
             timestamp: 0,
-            slow_rate: 1.0,
+            slow_rate: 0.0,
             replay_mode: ReplayMode::Record,
         }
     }

@@ -10,6 +10,84 @@ pub enum Tick {
     Wait(f64),
 }
 
+
+/// `Supervisor::CalculateFps`: maintains the live FPS reading and the lag
+/// statistics that feed Slow Rate in results and replays.
+#[derive(Clone, Debug)]
+pub struct FpsSampler {
+    last_timestamp: f64,
+    frame_count: u32,
+    current_fps: f32,
+    lag_numerator: f64,
+    lag_denominator: f64,
+}
+
+impl FpsSampler {
+    pub const SAMPLE_SECONDS: f64 = 0.5;
+    pub const LAG_TARGET_FPS: f64 = 60.0;
+    pub const LAG_FULL_SPEED_FPS: f32 = 57.0;
+
+    pub fn new() -> Self {
+        Self {
+            last_timestamp: 0.0,
+            frame_count: 0,
+            current_fps: 0.0,
+            lag_numerator: 0.0,
+            lag_denominator: 0.0,
+        }
+    }
+
+    pub fn reset_lag(&mut self) {
+        self.lag_numerator = 0.0;
+        self.lag_denominator = 0.0;
+    }
+
+    pub fn current_fps(&self) -> f32 {
+        self.current_fps
+    }
+
+    /// `100 - (lagNumerator / lagDenominator) * 100`: 0 at full speed.
+    pub fn slow_rate(&self) -> f32 {
+        if self.lag_denominator > 0.0 {
+            100.0 - (self.lag_numerator / self.lag_denominator) as f32 * 100.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Records one rendered frame. Returns true when a new 0.5 second sample
+    /// was completed, so the caller can clear `PhotoTask::resetFpsSample`.
+    pub fn tick(&mut self, timestamp: f64, accumulate_lag: bool, reset_sample: bool) -> bool {
+        if self.last_timestamp > timestamp {
+            self.last_timestamp = timestamp;
+        }
+        self.frame_count = self.frame_count.saturating_add(1);
+        let duration = timestamp - self.last_timestamp;
+        if duration < Self::SAMPLE_SECONDS {
+            return false;
+        }
+        let fps = self.frame_count as f64 / duration;
+        self.current_fps = fps as f32;
+        self.last_timestamp += duration;
+        if accumulate_lag && !reset_sample {
+            self.lag_denominator += Self::LAG_TARGET_FPS;
+            if self.current_fps > Self::LAG_FULL_SPEED_FPS {
+                self.lag_numerator += Self::LAG_TARGET_FPS;
+            } else {
+                self.lag_numerator += f64::from(self.current_fps);
+            }
+        }
+        self.frame_count = 0;
+        true
+    }
+}
+
+impl Default for FpsSampler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Pacer {
     epoch: Instant,
@@ -116,6 +194,24 @@ mod tests {
         assert!(matches!(p.poll(at(&p, 0.010)), Tick::Wait(_)));
         let mut t = Pacer::with_epoch(Instant::now(), 8);
         assert_eq!(t.poll(at(&t, 0.001)), Tick::Run(8));
+    }
+
+    #[test]
+    fn fps_sampler_tracks_full_speed_and_lag() {
+        let mut s = FpsSampler::new();
+        // First 0.5 s with reset_sample set: sample updates FPS, skips lag.
+        for i in 1..=30 {
+            let sampled = s.tick(i as f64 / 60.0, true, true);
+            assert_eq!(sampled, i == 30);
+        }
+        assert!((s.current_fps() - 60.0).abs() < 1e-3);
+        assert_eq!(s.slow_rate(), 0.0);
+        // Next 0.5 s at 30 fps accumulates half the target frames.
+        for i in 1..=15 {
+            s.tick(0.5 + i as f64 / 30.0, true, false);
+        }
+        assert!((s.current_fps() - 30.0).abs() < 1e-3);
+        assert!((s.slow_rate() - 50.0).abs() < 1e-3);
     }
 
     #[test]

@@ -38,7 +38,7 @@ use crate::formats::std::StageData;
 use crate::core::anm::{F_DRAW_ENABLED, F_FLAG28};
 use crate::joystick::Joystick;
 use crate::out::drawlist::{Blend, Recorder, Renderer, Rect, TextureData, TexId};
-use crate::pacer::{Pacer, Tick};
+use crate::pacer::{FpsSampler, Pacer, Tick};
 use crate::platform::Keyboard;
 use crate::render::gfx::Gfx;
 use crate::settings::Settings;
@@ -273,6 +273,7 @@ const SOUND_TAKE_PHOTO: i32 = 0x29;
 
 struct ReplayRecording {
     frames: Vec<ReplayInputFrame>,
+    fps_samples: Vec<u8>,
     rng_seed: u16,
 }
 
@@ -470,6 +471,7 @@ struct Running {
     input_script: Option<(Vec<u16>, usize)>,
     script_keys: Vec<(u32, u32, u16)>,
     pacer: Pacer,
+    fps_sampler: FpsSampler,
     frame: u64,
     quit: bool,
     save_dir: Option<std::path::PathBuf>,
@@ -648,6 +650,7 @@ impl Running {
             input_script,
             script_keys,
             pacer,
+            fps_sampler: FpsSampler::new(),
             frame: 0,
             quit: false,
             save_dir,
@@ -844,6 +847,8 @@ impl Running {
         self.world.task.best_shot_index = scene.score_entry_index as i32;
         self.world.task.replay_mode = ReplayMode::Record;
         self.world.task.gameplay_load_active = false;
+        self.world.task.reset_fps_sample = true;
+        self.fps_sampler.reset_lag();
         self.world.scene_index = scene_index;
         self.world.group_index = scene.group;
         self.world.best_shot_index = scene.score_entry_index;
@@ -854,7 +859,7 @@ impl Running {
         self.world.clear_color = 0;
         self.world.frame_counter = 0;
         self.world.timestamp = 0;
-        self.world.slow_rate = 1.0;
+        self.world.slow_rate = self.fps_sampler.slow_rate();
         // PhotoGameTask::InitializeSubsystems clears the cached record when
         // the scene's best-shot file is absent.
         if let Some(dir) = self.save_dir.clone() {
@@ -1309,6 +1314,7 @@ impl Running {
         self.replay_frame = 0;
         self.replay_recording = Some(ReplayRecording {
             frames: Vec::new(),
+            fps_samples: Vec::new(),
             rng_seed: self.world.anm.rng.seed,
         });
     }
@@ -1373,15 +1379,12 @@ impl Running {
                 timestamp,
                 score: self.world.task.score,
                 recorded_configuration: self.cfg,
-                slow_rate: 100.0,
+                slow_rate: self.fps_sampler.slow_rate(),
                 unknown_0e4: [0; 0x0c],
                 input_stream_size: 0,
                 fps_stream_size: 0,
             },
-            fps_samples: vec![
-                60;
-                recording.frames.len().div_ceil(30)
-            ],
+            fps_samples: recording.fps_samples,
             frames: recording.frames,
         })
     }
@@ -1736,6 +1739,7 @@ impl Running {
         crate::core::timer::set_anm_game_speed(1.0);
         self.world.task.result_screen_active = true;
         self.world.task.reset_fps_sample = true;
+        let slow_rate = self.fps_sampler.slow_rate();
         let playback = self.replay_playback.is_some();
         let replay_restart = self.replay_playback.clone();
         let success = self.world.task.photo_limit_transition_complete
@@ -1753,7 +1757,7 @@ impl Running {
                     entry.flag_bits.set_captured(true);
                     if entry.score < self.world.task.score {
                         entry.score = self.world.task.score;
-                        entry.high_score_slow_rate = 100.0;
+                        entry.high_score_slow_rate = slow_rate;
                     }
                 }
             }
@@ -5338,6 +5342,10 @@ impl Running {
             self.input.released = frame.released_input;
             self.replay_frame += 1;
         } else if let Some(recording) = self.replay_recording.as_mut() {
+            if recording.frames.len() % 30 == 0 {
+                let rounded = (self.fps_sampler.current_fps() + 0.5) as u8;
+                recording.fps_samples.push(rounded);
+            }
             recording.frames.push(ReplayInputFrame {
                 current_input: self.input.current,
                 pressed_input: self.input.pressed,
@@ -5353,6 +5361,23 @@ impl Running {
             || self.world.task.result_screen_active
         {
             self.enter_result();
+        }
+    }
+
+    fn tick_fps(&mut self) {
+        let timestamp = self.pacer.elapsed_secs(Instant::now());
+        let active_task = matches!(self.screen, Screen::Playing | Screen::Paused | Screen::Result);
+        let task = &self.world.task;
+        let accumulate = active_task
+            && !task.result_screen_active
+            && !task.capture_active
+            && !task.gameplay_load_active
+            && !task.player_death_transition_complete
+            && !task.photo_limit_transition_complete;
+        let reset_sample = task.reset_fps_sample;
+        if self.fps_sampler.tick(timestamp, accumulate, reset_sample) {
+            self.world.task.reset_fps_sample = false;
+            self.world.slow_rate = self.fps_sampler.slow_rate();
         }
     }
 
@@ -5391,6 +5416,7 @@ impl Running {
             self.screen_timer = self.screen_timer.wrapping_add(1);
         }
         self.ui_timer = self.ui_timer.wrapping_add(1);
+        self.tick_fps();
         self.flush_sounds();
         self.audio.process_sound_commands();
         self.audio.service_bgm_fades();
