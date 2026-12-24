@@ -227,7 +227,14 @@ impl ColorInterpolation {
         } else {
             th095_eased_progress(self.mode, self.timer.subframe, self.duration)
         };
-        self.final_value.sub(self.initial).scale(value).add(self.initial)
+        let channel = |initial: i32, final_value: i32| -> i32 {
+            ((final_value - initial) as f32 * value + initial as f32) as i32
+        };
+        Int3::new(
+            channel(self.initial.x, self.final_value.x),
+            channel(self.initial.y, self.final_value.y),
+            channel(self.initial.z, self.final_value.z),
+        )
     }
 }
 

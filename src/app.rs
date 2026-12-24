@@ -472,6 +472,7 @@ struct Running {
     pause_loaded: Option<LoadedId>,
     title_vms: [u32; TITLE_VM_SCRIPT_COUNT],
     title_version_vm: u32,
+    saved_game_speed: f32,
     screen: Screen,
     screen_timer: u32,
     ui_timer: u32,
@@ -648,6 +649,7 @@ impl Running {
             pause_loaded,
             title_vms: [0; TITLE_VM_SCRIPT_COUNT],
             title_version_vm: 0,
+            saved_game_speed: 1.0,
             screen,
             screen_timer: 0,
             ui_timer: 0,
@@ -737,6 +739,7 @@ impl Running {
             .ok_or_else(|| anyhow::anyhow!("front.anm missing"))?;
         let ascii_loaded = self.world.ascii_anm;
 
+        crate::core::timer::set_anm_game_speed(1.0);
         // Clear previous scene VMs while keeping loaded resources/textures.
         self.world.anm.clear_all_vms();
         self.world.last_frame_rgba = None;
@@ -1495,6 +1498,8 @@ impl Running {
     }
 
     fn enter_pause_menu(&mut self) {
+        self.saved_game_speed = crate::core::timer::anm_game_speed();
+        crate::core::timer::set_anm_game_speed(1.0);
         if self.pause_loaded.is_none() {
             self.screen = Screen::Paused;
             self.menu_selection = 0;
@@ -1524,6 +1529,7 @@ impl Running {
         }
         self.result_vms = [0; RESULT_VM_COUNT];
         self.result_kind = 0;
+        crate::core::timer::set_anm_game_speed(self.saved_game_speed);
         self.screen = Screen::Playing;
         self.menu_selection = 0;
     }
@@ -1557,6 +1563,8 @@ impl Running {
     }
 
     fn enter_result(&mut self) {
+        self.saved_game_speed = crate::core::timer::anm_game_speed();
+        crate::core::timer::set_anm_game_speed(1.0);
         let playback = self.replay_playback.is_some();
         let replay_restart = self.replay_playback.clone();
         let success = self.world.task.photo_limit_transition_complete
@@ -1771,6 +1779,7 @@ impl Running {
     }
 
     fn reenter_replay_browser(&mut self) {
+        crate::core::timer::set_anm_game_speed(1.0);
         let saved_title = self.saved_title_selection;
         self.setup_title_anm();
         self.menu_selection = saved_title.min(TITLE_MENU_CHOICE_COUNT - 1);
@@ -1804,6 +1813,7 @@ impl Running {
 
     fn return_to_title(&mut self) {
         self.save_progress();
+        crate::core::timer::set_anm_game_speed(1.0);
         self.world.anm.clear_all_vms();
         self.world.card = None;
         self.world.screen_effects.clear();
@@ -1821,6 +1831,7 @@ impl Running {
 
     fn return_to_scene_select(&mut self) {
         self.save_progress();
+        crate::core::timer::set_anm_game_speed(1.0);
         self.world.anm.clear_all_vms();
         self.world.card = None;
         self.world.screen_effects.clear();
@@ -3604,6 +3615,7 @@ impl Running {
             self.menu_selection = (self.menu_selection + 1) % items;
         }
         if self.menu_cancel() || (self.menu_confirm() && self.menu_selection == 0) {
+            crate::core::timer::set_anm_game_speed(self.saved_game_speed);
             self.screen = Screen::Playing;
             return;
         }
@@ -3802,14 +3814,24 @@ impl Running {
             .stage
             .slots
             .get(photo_index.max(0) as usize)
-            .map(|slot| (slot.width as f32, slot.height as f32));
+            .map(|slot| (slot.width as f32, slot.height as f32))
+            .filter(|&(w, h)| w > 0.0 && h > 0.0);
+        let captured_size = self
+            .world
+            .stage
+            .captured_photo_vms
+            .get(photo_index.max(0) as usize)
+            .copied()
+            .and_then(|vm_id| self.world.anm.get_vm_mut(vm_id))
+            .map(|vm| (vm.sprite_width, vm.sprite_height))
+            .filter(|&(w, h)| w > 0.0 && h > 0.0);
         let Some(vm) = self.world.anm.get_vm_mut(id) else {
             return;
         };
         let Some(mut sprite) = vm.loaded_sprite else {
             return;
         };
-        let (w, h) = slot_size.unwrap_or((
+        let (w, h) = slot_size.or(captured_size).unwrap_or((
             sprite.u_end * PHOTO_RESULT_TEXTURE_SIZE,
             sprite.v_end * PHOTO_RESULT_TEXTURE_SIZE,
         ));
@@ -4016,7 +4038,7 @@ impl Running {
         if self.menu_nav() & DOWN != 0 {
             self.move_result_cursor(1);
         }
-        if self.result_kind == 3 || self.result_kind == RESULT_NON_RECORD_PHOTO_MENU_KIND {
+        if self.result_kind == 3 {
             self.update_result_photo_carousel();
         }
         if self.input.pressed & (ENTER | PHOTO) == 0 {
@@ -5165,12 +5187,16 @@ impl Running {
         let previous_screen = self.screen;
         self.poll_input();
         if !matches!(self.screen, Screen::Playing | Screen::Paused) {
+            self.world.anm.suppress_vm_update = false;
+            self.world.anm.suppress_vm_draw = false;
             self.world.anm.update_primary();
             self.world.anm.update_secondary();
             if self.title_loaded.is_some() {
                 self.sync_title_backgrounds();
             }
         } else if self.screen == Screen::Paused && self.result_kind != 0 {
+            self.world.anm.suppress_vm_update = false;
+            self.world.anm.suppress_vm_draw = false;
             self.world.anm.update_primary();
             self.world.anm.update_secondary();
         }

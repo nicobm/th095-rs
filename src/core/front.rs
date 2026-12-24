@@ -146,7 +146,9 @@ impl PhotoFrontManager {
         let Some(front_anm) = self.front_anm else {
             return;
         };
-        let mut clock = (task.completion_timer.current as f32 / PHOTO_FRONT_FRAMES_PER_SECOND as f32) as i32;
+        let timer_current = task.completion_timer.current;
+        let timer_subframe = task.completion_timer.subframe;
+        let mut clock = timer_current / PHOTO_FRONT_FRAMES_PER_SECOND;
         if clock > PHOTO_FRONT_TIMER_DISPLAY_LIMIT {
             clock = PHOTO_FRONT_TIMER_DISPLAY_LIMIT;
         }
@@ -156,7 +158,8 @@ impl PhotoFrontManager {
         let fraction = if clock > PHOTO_FRONT_TIMER_DISPLAY_LIMIT {
             PHOTO_FRONT_FRACTION_DISPLAY_LIMIT
         } else {
-            let remaining = task.completion_timer.current as f32 - clock as f32 * PHOTO_FRONT_FRAMES_PER_SECOND as f32;
+            let remaining = timer_subframe
+                - clock as f32 * PHOTO_FRONT_FRAMES_PER_SECOND as f32;
             (remaining * 100.0 / PHOTO_FRONT_FRAMES_PER_SECOND as f32) as i32
         };
         anm.set_sprite(&mut self.timer_vms[PHOTO_FRONT_TIMER_TENTHS], fraction / 10 % 10 + PHOTO_FRONT_SPRITE_TIMER_ZERO);
