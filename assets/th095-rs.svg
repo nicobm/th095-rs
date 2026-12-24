@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="東方文花帖　～ Shoot the Bullet. — th095-rs">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16090d"/>
+      <stop offset="0.55" stop-color="#240b12"/>
+      <stop offset="1" stop-color="#0b0709"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0" stop-color="#c22b45" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#7a1428" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#1a0910" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff7df"/>
+      <stop offset="0.5" stop-color="#ecd9a6"/>
+      <stop offset="1" stop-color="#bfa269"/>
+    </linearGradient>
+    <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5d1a2a"/>
+      <stop offset="0.5" stop-color="#210b12"/>
+      <stop offset="1" stop-color="#070406"/>
+    </linearGradient>
+    <linearGradient id="feather" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b2530"/>
+      <stop offset="1" stop-color="#09070c"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+
+  <!-- Right-side magazine spine -->
+  <rect x="8" y="8" width="240" height="240" rx="42" fill="url(#night)"/>
+  <rect x="8" y="8" width="240" height="240" rx="42" fill="url(#glow)"/>
+
+  <!-- Stylised newspaper / bunbunmaru column rules -->
+  <g fill="#b31d38" opacity="0.26">
+    <rect x="26" y="34" width="6" height="188" rx="3"/>
+    <rect x="38" y="46" width="2" height="164" rx="1"/>
+    <rect x="214" y="34" width="6" height="188" rx="3"/>
+    <rect x="204" y="46" width="2" height="164" rx="1"/>
+  </g>
+  <g fill="#f0d7a0" opacity="0.22">
+    <rect x="46" y="40" width="18" height="3" rx="1.5"/>
+    <rect x="46" y="48" width="12" height="2" rx="1"/>
+    <rect x="46" y="206" width="18" height="3" rx="1.5"/>
+    <rect x="46" y="198" width="12" height="2" rx="1"/>
+    <rect x="192" y="40" width="18" height="3" rx="1.5"/>
+    <rect x="198" y="48" width="12" height="2" rx="1"/>
+    <rect x="192" y="206" width="18" height="3" rx="1.5"/>
+    <rect x="198" y="198" width="12" height="2" rx="1"/>
+  </g>
+
+  <!-- Viewfinder frame -->
+  <g fill="none" stroke="url(#paper)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M56 94V70q0-14 14-14h24"/>
+    <path d="M162 56h24q14 0 14 14v24"/>
+    <path d="M200 162v24q0 14-14 14h-24"/>
+    <path d="M94 200H70q-14 0-14-14v-24"/>
+  </g>
+  <g fill="none" stroke="#d3919e" stroke-width="1.5" opacity="0.65">
+    <path d="M56 94V70q0-14 14-14h24" transform="translate(0 4)"/>
+    <path d="M200 162v24q0 14-14 14h-24" transform="translate(0 -4)"/>
+  </g>
+
+  <!-- Focus reticle -->
+  <g stroke="#ff5b72" stroke-width="2.5" opacity="0.85">
+    <circle cx="128" cy="128" r="58" fill="none" stroke-dasharray="4 8"/>
+    <path d="M128 62v12M128 182v12M62 128h12M182 128h12"/>
+  </g>
+
+  <!-- Crow feather sweeping behind the lens -->
+  <g transform="rotate(-32 128 128)">
+    <path d="M168 58c18 10 26 34 18 58-8 25-30 44-58 50 12-10 18-20 20-32-10 8-22 12-36 12 16-10 26-22 30-38-10 6-20 8-31 8 18-12 30-28 34-46 4-13 12-18 23-12z" fill="url(#feather)" opacity="0.92"/>
+    <path d="M170 60c10 22 6 52-18 76-8 8-16 14-24 18" fill="none" stroke="#8f7c96" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+  </g>
+
+  <!-- Camera body and shutter -->
+  <g>
+    <rect x="72" y="92" width="112" height="76" rx="15" fill="url(#lens)" stroke="#2d1219" stroke-width="3"/>
+    <path d="M92 92l8-13h56l8 13z" fill="#3a1520" stroke="#2d1219" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="158" y="100" width="16" height="8" rx="3" fill="#d9b776" opacity="0.85"/>
+    <circle cx="128" cy="132" r="30" fill="#12070b" stroke="url(#paper)" stroke-width="4"/>
+    <circle cx="128" cy="132" r="21" fill="#5c1626"/>
+    <circle cx="128" cy="132" r="21" fill="url(#lens)" opacity="0.58"/>
+    <g fill="none" stroke="#f2deb0" stroke-width="2.6" opacity="0.78" stroke-linecap="round">
+      <path d="M128 112l10 4-4 8"/>
+      <path d="M146 124l1 10-9 1"/>
+      <path d="M146 142l-8 7-6-7"/>
+      <path d="M128 151l-9-5 3-9"/>
+      <path d="M109 138l-1-10 9-1"/>
+      <path d="M110 120l7-8 7 6"/>
+    </g>
+    <circle cx="120" cy="124" r="5" fill="#fff" opacity="0.55" filter="url(#soft)"/>
+    <circle cx="139" cy="142" r="2.5" fill="#ff8496" opacity="0.85"/>
+    <circle cx="183" cy="108" r="3" fill="#ff4c66"/>
+  </g>
+
+  <!-- Small falling feathers / shutter sparkles -->
+  <g fill="#f2dcae" opacity="0.85">
+    <path d="M76 138c-6 4-9 9-9 15 5-2 9-6 11-11-1 4-1 7 1 10 4-5 4-11-3-14z" transform="rotate(18 72 145)"/>
+    <path d="M190 176l2.6 6.4 6.4 2.6-6.4 2.6-2.6 6.4-2.6-6.4-6.4-2.6 6.4-2.6z" opacity="0.75"/>
+    <circle cx="66" cy="166" r="2" opacity="0.65"/>
+    <circle cx="188" cy="82" r="1.6" opacity="0.6"/>
+  </g>
+
+  <!-- Rounded border -->
+  <rect x="8" y="8" width="240" height="240" rx="42" fill="none" stroke="#b4834e" stroke-opacity="0.55" stroke-width="2"/>
+</svg>

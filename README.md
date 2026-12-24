@@ -1,0 +1,221 @@
+# 東方文花帖　～ Shoot the Bullet. _(th095-rs)_
+
+[![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
+[![Rust 2024](https://img.shields.io/badge/Rust-2024-orange.svg)](https://www.rust-lang.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Pure-Rust Wayland/Vulkan translation of 東方文花帖 ～ Shoot the Bullet.
+
+`th095-rs` is a pure safe-Rust translation of the C++ reconstruction
+[`N0zoM1z0/th095`](https://github.com/N0zoM1z0/th095) for
+**東方文花帖　～ Shoot the Bullet.** (Touhou 9.5). It targets Linux and
+Wayland, renders with `wgpu` Vulkan (OpenGL / Zink fallback), and plays audio
+through `oxisound-pulse`.
+
+The repository is named `th095-rs` while the Cargo package and binary are
+named `th095`; the `-rs` suffix follows the other `th*-rs` ports, and `th095`
+matches the original game executable.
+
+## Table of Contents
+
+- [Background](#background)
+- [Install](#install)
+- [Usage](#usage)
+- [Gameplay and Port Scope](#gameplay-and-port-scope)
+- [Development](#development)
+- [Credits](#credits)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Background
+
+This repository contains the source code of a from-scratch Rust port of
+TH095's engine. It contains **no game data**: you must supply your own legal
+copy of the original game's files. The port targets Linux only, runs natively
+on Wayland, and does not use `unsafe`, C/C++ glue, Python build scripts, or
+external helper binaries.
+
+The deterministic gameplay core (ECL virtual machine, enemy/bullet/laser/item
+managers, camera and photo capture, stage rendering data, score and replay
+formats) is separated from windowing, rendering, audio, and file I/O so it can
+be tested headlessly.
+
+## Install
+
+### Dependencies
+
+- Linux with a Wayland compositor
+- A Vulkan-capable GPU (OpenGL 3 / Zink is used as a fallback when Vulkan is
+  unavailable)
+- Rust 1.85+ (edition 2024)
+- A PulseAudio or PipeWire-Pulse sound server for audio
+
+### Build
+
+```sh
+cargo build --release
+```
+
+The binary is written to `target/release/th095`.
+
+### Game Assets
+
+Place your original game data in a folder containing `th095.dat` and,
+optionally, `thbgm.dat` (plus `th095.cfg` / `scoreth095.dat` if you want to
+keep existing saves). The game also accepts a `.zip` archive through the
+installer:
+
+```sh
+# Install the binary, assets and a desktop entry into ~/.local (no sudo)
+cargo run --release --bin th095 -- install /path/to/th095-assets.zip
+
+# Or verify a folder/archive without writing anything
+cargo run --release --bin th095 -- verify /path/to/th095-assets
+```
+
+You can also run directly from an extracted folder:
+
+```sh
+./target/release/th095 --assets /path/to/extracted-th095
+# or
+TH095_ASSETS_DIR=/path/to/extracted-th095 ./target/release/th095
+```
+
+The game searches, in order: `--assets`, `TH095_ASSETS_DIR`, `TH095_DIR`,
+the installed data directory (`~/.local/share/th095-rs`), then the current
+directory.
+
+## Usage
+
+### CLI
+
+```sh
+th095 [--assets <DIR>]
+th095 install <DIR_OR_ZIP>
+th095 verify <DIR_OR_ZIP>
+th095 --version
+th095 --help
+```
+
+### Controls
+
+The original control layout is supported, along with convenient WASD/J/K/L
+aliases:
+
+| Action | Keys |
+| --- | --- |
+| Move Aya / move viewfinder | Arrow keys / Numpad, `W` `A` `S` `D` |
+| Aim / focus (hold) | `X`, `K`, Right Shift / Left Shift |
+| Photo / shutter | `Z`, `J` |
+| Aim + focus modifier | `Shift` (or `L`) |
+| Skip | `Ctrl`, `I` |
+| Menu / cancel | `Esc` |
+| Confirm | `Enter` / Numpad Enter |
+
+Photo capture works as in the original: hold aim + photo to charge the
+viewfinder, release aim while holding photo to enter the capture phase, then
+release photo to take the shot. Hold the viewfinder on enemies, bullets, and
+lasers to compose the photo and earn score.
+
+### Developer and Verification Switches
+
+Environment variables (all optional):
+
+| Variable | Purpose |
+| --- | --- |
+| `TH095_ASSETS_DIR`, `TH095_DIR` | Override the game asset folder |
+| `TH095_GROUP`, `TH095_SCENE` | Start directly in a scene (0-based group/scene) |
+| `TH095_INPUT` | Scripted input, e.g. `260:3,8:2,1:0` (frames:mask pairs) |
+| `TH095_SCRIPT_KEYS` | Frame-range key script for automated gameplay checks |
+| `TH095_SEED` | Override the RNG seed |
+| `TH095_HEADLESS` | Create a hidden window for automated runs |
+| `TH095_FAST_FRAMES`, `TH095_TURBO` | Fixed-step / multi-frame timing |
+| `TH095_EXIT_AFTER_FRAMES` | Quit after N frames |
+| `TH095_DUMP_FRAME`, `TH095_DUMP_AT_FRAME` | Save a PNG of the frame |
+| `TH095_SHOT`, `TH095_SHOT_SIZE` | Save a screenshot at frame N / resize |
+| `TH095_NO_AUDIO` | Disable audio output |
+| `TH095_BACKEND` | Force `gl` (or another wgpu backend) |
+| `TH095_NO_GAMEPAD` | Disable joystick scanning |
+
+For example, a headless capture run:
+
+```sh
+TH095_HEADLESS=1 TH095_FAST_FRAMES=1 TH095_EXIT_AFTER_FRAMES=300 \
+TH095_INPUT="220:3,8:2,1:0,60:0" TH095_NO_AUDIO=1 \
+TH095_DUMP_FRAME=/tmp/th095.png TH095_DUMP_AT_FRAME=245 \
+./target/release/th095 --assets /path/to/extracted-th095
+```
+
+## Gameplay and Port Scope
+
+Implemented in Rust:
+
+- Pure safe-Rust (`#![forbid(unsafe_code)]`) implementation with no C/C++
+  components.
+- Direct launch with Wayland window handling, wgpu Vulkan/GL renderer and
+  `oxisound-pulse` SE/BGM playback.
+- TH095 archive, CRYPT/LZSS, ANM (v4), THTX, `.std` stage, `.sht`, ECL,
+  score/save, `thbgm.fmt` and replay container parsers.
+- TH095 ECL engine (`PhotoEclManager`, all opcode families, extended
+  callbacks, subroutines, child contexts and interpolation slots).
+- Enemy timelines, enemy ANM/state machines, bullets (transform programs,
+  capture and despawning), lasers, items, player movement and camera.
+- Photo camera viewfinder tracking, focus charge, capture sequence, score
+  breakdown, best-shot recording, photo stage slots, countdown HUD, screen
+  effects and stage/animation rendering.
+- Replay input history and RNG-compatible gameplay simulation.
+
+The in-game front-end flow (title, scene select, options, music room, help,
+result screen, replay browser and pause menu) is the remaining translation
+milestone; the current build launches directly into the selected gameplay
+scene (default 1-1) and uses the original scene catalog, save files and
+config fields. All gameplay hooks those screens consume are already modelled
+in the core.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo build --release
+```
+
+The code is organised as:
+
+- `src/core/` — deterministic gameplay (no window, GPU, audio device or
+  filesystem access) and the central `PhotoWorld` loop.
+- `src/formats/` — archive, checksum, crypto, compression, ANM, ECL, stage,
+  shot, config, score and replay formats.
+- `src/render/`, `src/out/` — wgpu renderer and recorder draw list.
+- `src/audio/` — `oxisound-pulse` mixer, WAV parsing and sound queues.
+- `src/platform.rs`, `src/joystick.rs`, `src/app.rs` — Wayland window, input,
+  frame pacing and application loop.
+- `tools/bin/datdump.rs` — inspect and extract `th095.dat` entries.
+
+## Credits
+
+Thanks to [N0zoM1z0](https://github.com/N0zoM1z0) for the
+[`th095`](https://github.com/N0zoM1z0/th095) C++ reconstruction, which served
+as the reference for this Rust translation. The generic renderer, audio,
+platform and format infrastructure was adapted from the MIT-licensed
+`th10-rs` port.
+
+## Contributing
+
+Questions and bug reports can be filed in the
+[issue tracker](https://github.com/nicobm/th095-rs/issues). Pull requests are
+welcome. Please keep the deterministic core free of platform I/O, add tests
+for behaviour changes, and run `cargo test` and
+`cargo clippy --all-targets -- -D warnings` before submitting.
+
+## License
+
+[MIT](LICENSE) © contributors.
+
+MIT License
+
+Copyright (c) contributors
+
+This is an unofficial fan translation. **東方文花帖　～ Shoot the Bullet.**
+and its assets are the property of their respective rights holders. No
+original game data is included in this repository.

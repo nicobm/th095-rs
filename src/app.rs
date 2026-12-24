@@ -1,0 +1,824 @@
+//! Window and frame loop on winit (Wayland-only), wgpu Vulkan and
+//! oxisound-pulse audio.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use crate::audio::audio::Audio;
+use crate::core::anm::LoadedId;
+use crate::core::background::Background;
+use crate::core::effect::PhotoEffectManager;
+use crate::core::enemy::{PHOTO_ENEMY_POOL_CAPACITY, PhotoEnemy, PhotoEnemyTimeline};
+use crate::core::input::{InputBinding, PAUSE, poll_input_frame, script_keys_mask};
+use crate::core::item::PhotoItemManager;
+use crate::core::player::PhotoPlayer;
+use crate::core::scene::{SCENE_DEFINITIONS, SceneDef};
+use crate::core::stage::PhotoStage;
+use crate::core::task::{PhotoTask, ReplayMode};
+use crate::core::world::PhotoWorld;
+use crate::formats::cfg::Config;
+use crate::formats::ecl::PhotoEclFile;
+use crate::formats::score::ResultSaveData;
+use crate::formats::sht::PhotoSht;
+use crate::formats::std::StageData;
+use crate::joystick::Joystick;
+use crate::out::drawlist::{Recorder, Renderer, Rect};
+use crate::pacer::{Pacer, Tick};
+use crate::platform::Keyboard;
+use crate::render::gfx::Gfx;
+use crate::settings::Settings;
+use crate::sources::Source;
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Fullscreen, Window, WindowId};
+
+/// Exact original Japanese window title (CP932 decoded at runtime).
+pub const WINDOW_TITLE: &str = "東方文花帖　～ Shoot the Bullet. ver 1.02a";
+
+pub const DEFAULT_WINDOW_WIDTH: f64 = 1024.0;
+pub const DEFAULT_WINDOW_HEIGHT: f64 = 768.0;
+
+/// Encodes top-down RGBA8 pixels as a 24-bit bottom-up BGR BMP with the same
+/// row padding rules as `MainTakeScreenshot`.
+pub fn encode_bmp_24_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let row_bytes = width as usize * 3;
+    let stride = (row_bytes + 3) & !3;
+    let image_size = stride * height as usize;
+    let file_size = 54 + image_size;
+    let mut out = Vec::with_capacity(file_size);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&(file_size as u32).to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(width as i32).to_le_bytes());
+    out.extend_from_slice(&(height as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&(image_size as u32).to_le_bytes());
+    out.extend_from_slice(&2835u32.to_le_bytes());
+    out.extend_from_slice(&2835u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    for y in (0..height as usize).rev() {
+        let mut row = 0usize;
+        for x in 0..width as usize {
+            let i = (y * width as usize + x) * 4;
+            out.push(rgba[i + 2]);
+            out.push(rgba[i + 1]);
+            out.push(rgba[i]);
+            row += 3;
+        }
+        while row < stride {
+            out.push(0);
+            row += 1;
+        }
+    }
+    out
+}
+
+struct Running {
+    gfx: Gfx,
+    source: Source,
+    settings: Settings,
+    cfg: Config,
+    world: PhotoWorld,
+    audio: Audio,
+    recorder: Recorder,
+    input: InputBinding,
+    keyboard: Keyboard,
+    joystick: Joystick,
+    input_script: Option<(Vec<u16>, usize)>,
+    script_keys: Vec<(u32, u32, u16)>,
+    pacer: Pacer,
+    frame: u64,
+    quit: bool,
+    save_dir: Option<std::path::PathBuf>,
+    front_loaded: Option<LoadedId>,
+    bullet_loaded: Option<LoadedId>,
+    player_loaded: Option<LoadedId>,
+    photo_loaded: Option<LoadedId>,
+}
+
+impl Running {
+    fn new(gfx: Gfx, source: Source, settings: Settings) -> anyhow::Result<Self> {
+        let save_dir = settings.save_dir.clone().or_else(|| Some(source.dir.clone()));
+        let cfg_data = save_dir
+            .as_deref()
+            .and_then(|d| std::fs::read(crate::sources::find_file(d, "th095.cfg")).ok());
+        let cfg = cfg_data.as_deref().map(Config::from_bytes).unwrap_or_default();
+        let seed = settings.seed.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u16)
+        });
+        let mut rng = crate::core::rng::Rng::seeded(seed);
+        let mut alternate_rng = crate::core::rng::Rng::seeded(seed);
+        alternate_rng.save_seed();
+        let score_bytes = save_dir
+            .as_deref()
+            .and_then(|d| std::fs::read(crate::sources::find_file(d, "scoreth095.dat")).ok());
+        let mut world = PhotoWorld::new();
+        world.anm.rng = rng;
+        world.anm.alternate_rng = alternate_rng;
+        world.save_data = ResultSaveData::parse_score_file(score_bytes.as_deref(), &mut rng);
+
+        let mut recorder = Recorder::new();
+        let resolver_source = source.clone();
+        let mut load_slot = |slot: usize, name: &str| -> anyhow::Result<Option<LoadedId>> {
+            let Some(raw) = source.read(name) else {
+                return Ok(None);
+            };
+            let id = world
+                .anm
+                .load_anm(&mut recorder, slot, name, raw, |ext| {
+                    resolver_source.read_disk(ext).or_else(|| resolver_source.read(ext))
+                })
+                .map_err(anyhow::Error::msg)?;
+            let _ = &mut rng;
+            Ok(Some(id))
+        };
+        let text_loaded = load_slot(0, "text.anm")?;
+        let ascii_loaded = load_slot(1, "ascii.anm")?;
+        let capture_loaded = load_slot(3, "capture.anm")?;
+        let front_loaded = load_slot(5, "front.anm")?;
+        let bullet_loaded = load_slot(6, "bullet.anm")?;
+        let player_loaded = load_slot(7, "player.anm")?;
+        let photo_loaded = load_slot(9, "photo.anm")?;
+        world.text_anm = text_loaded;
+        world.ascii_anm = ascii_loaded;
+        world.capture_anm = capture_loaded;
+        world.ascii = crate::core::ascii::AsciiManager::new(ascii_loaded);
+
+        let mut audio = Audio::new(source.clone(), settings.no_audio);
+        audio.ensure_started();
+        audio.set_bgm_volume(i32::from(cfg.music_volume));
+        audio.set_sfx_volume(i32::from(cfg.sfx_volume));
+        audio.set_preload_bgm_mode(cfg.options.preload_music());
+        audio.set_bgm_pause_enabled(cfg.unknown_0b7[0] == 1);
+
+        let input_script = settings
+            .input
+            .as_deref()
+            .and_then(crate::core::input::parse_script)
+            .map(|v| (v, 0usize));
+        let script_keys = match settings.script_keys.as_deref() {
+            Some(spec) => crate::core::input::parse_key_ranges(spec).unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let mut pacer = Pacer::new(settings.turbo);
+        pacer.set_fast_frames(settings.fast_frames || settings.exit_after_frames.is_some());
+        if settings.fast_boot || settings.headless {
+            pacer.set_fast_frames(true);
+        }
+
+        let initial_scene = select_scene(&settings);
+        let mut running = Self {
+            gfx,
+            source,
+            settings,
+            cfg,
+            world,
+            audio,
+            recorder,
+            input: InputBinding::default(),
+            keyboard: Keyboard::new(),
+            joystick: Joystick::new(),
+            input_script,
+            script_keys,
+            pacer,
+            frame: 0,
+            quit: false,
+            save_dir,
+            front_loaded,
+            bullet_loaded,
+            player_loaded,
+            photo_loaded,
+        };
+        running.load_scene(initial_scene)?;
+        Ok(running)
+    }
+
+    fn load_scene(&mut self, scene_index: usize) -> anyhow::Result<()> {
+        let scene: SceneDef = *SCENE_DEFINITIONS
+            .get(scene_index)
+            .ok_or_else(|| anyhow::anyhow!("scene index {scene_index} out of range"))?;
+        let source = self.source.clone();
+        let bullet_loaded = self
+            .bullet_loaded
+            .ok_or_else(|| anyhow::anyhow!("bullet.anm missing"))?;
+        let player_loaded = self
+            .player_loaded
+            .ok_or_else(|| anyhow::anyhow!("player.anm missing"))?;
+        let photo_loaded = self
+            .photo_loaded
+            .ok_or_else(|| anyhow::anyhow!("photo.anm missing"))?;
+        let front_loaded = self
+            .front_loaded
+            .ok_or_else(|| anyhow::anyhow!("front.anm missing"))?;
+        let ascii_loaded = self.world.ascii_anm;
+
+        // Stage background.
+        self.world.anm.release_anm(4);
+        let stage_raw = source
+            .read(scene.stage_data_path)
+            .ok_or_else(|| anyhow::anyhow!("missing stage {}", scene.stage_data_path))?;
+        let stage_data = StageData::parse(stage_raw)?;
+        self.world.background = Background::new(Some(photo_loaded));
+        self.world.background.photo_anm = Some(photo_loaded);
+        self.world.background.load_stage(
+            &stage_data,
+            &mut self.world.anm,
+            &mut self.recorder,
+            &mut |name| {
+                source
+                    .read_disk(name)
+                    .or_else(|| source.read(name))
+            },
+        ).map_err(anyhow::Error::msg)?;
+        self.world.stage = PhotoStage::new();
+        self.world.stage.initialize(photo_loaded);
+
+        // Enemy ANM + ECL.
+        self.world.anm.release_anm(8);
+        let enemy_base = scene
+            .enemy_anm_path
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(scene.enemy_anm_path)
+            .to_owned();
+        let enemy_raw = source
+            .read(scene.enemy_anm_path)
+            .ok_or_else(|| anyhow::anyhow!("missing enemy ANM {}", scene.enemy_anm_path))?;
+        let enemy_anm = self.world.anm.load_anm(
+            &mut self.recorder,
+            8,
+            &enemy_base,
+            enemy_raw,
+            |ext| source.read_disk(ext).or_else(|| source.read(ext)),
+        ).map_err(anyhow::Error::msg)?;
+        let ecl_raw = source
+            .read(scene.enemy_ecl_path)
+            .ok_or_else(|| anyhow::anyhow!("missing ECL {}", scene.enemy_ecl_path))?;
+        let ecl = PhotoEclFile::parse(ecl_raw)?;
+
+        self.world.enemies = crate::core::enemy::PhotoEnemyManager::new();
+        self.world.enemies.enemy_anm = Some(enemy_anm);
+        self.world.enemies.ecl_file = Some(ecl);
+        for (i, timeline) in self.world.enemies.timelines.iter_mut().enumerate() {
+            *timeline = PhotoEnemyTimeline::default();
+            let _ = i;
+        }
+        for enemy in &mut self.world.enemies.enemy_pool {
+            *enemy = PhotoEnemy::default();
+            enemy.control.active = false;
+        }
+        let _ = PHOTO_ENEMY_POOL_CAPACITY;
+
+        self.world.bullets = crate::core::bullet::PhotoBulletManager::new();
+        self.world.bullets.initialize(bullet_loaded);
+        self.world.effects = PhotoEffectManager::new();
+        self.world.effects.initialize(bullet_loaded);
+        self.world.items = PhotoItemManager::new();
+        self.world.items.initialize(bullet_loaded);
+
+        // Player and shot data.
+        let sht_raw = source
+            .read("player.sht")
+            .ok_or_else(|| anyhow::anyhow!("missing player.sht"))?;
+        let sht = PhotoSht::parse(&sht_raw)?;
+        self.world.player = PhotoPlayer::new();
+        self.world
+            .player
+            .initialize(&mut self.world.anm, player_loaded, photo_loaded, bullet_loaded, sht)
+            .map_err(anyhow::Error::msg)?;
+
+        // Front HUD.
+        self.world.front = crate::core::front::PhotoFrontManager::new();
+        self.world
+            .front
+            .initialize(&mut self.world.anm, front_loaded, scene.front_script_index, false, false);
+
+        self.world.task = PhotoTask::new();
+        self.world.task.best_shot_index = scene.score_entry_index as i32;
+        self.world.task.replay_mode = ReplayMode::Record;
+        self.world.task.gameplay_load_active = false;
+        self.world.scene_index = scene_index;
+        self.world.group_index = scene.group;
+        self.world.best_shot_index = scene.score_entry_index;
+        self.world.music_path = scene.music_path.to_owned();
+        self.world.card = None;
+        self.world.screen_effects.clear();
+        self.world.sound.clear();
+        self.world.clear_color = 0;
+        self.world.frame_counter = 0;
+        self.world.timestamp = 0;
+        self.world.slow_rate = 1.0;
+        let _ = ascii_loaded;
+        if !self.audio.track_names().is_empty() {
+            self.audio.play_bgm_name(&self.world.music_path);
+        }
+        log::info!(
+            "scene loaded: {}-{} ({}) {} + {}",
+            scene.group + 1,
+            scene.scene + 1,
+            scene.stage_data_path,
+            scene.enemy_anm_path,
+            scene.enemy_ecl_path
+        );
+        Ok(())
+    }
+
+    fn poll_input(&mut self) {
+        let (mut pad, _) = self.joystick.poll();
+        pad.x_threshold = i32::from(self.cfg.pad_x_axis);
+        pad.y_threshold = i32::from(self.cfg.pad_y_axis);
+        let mut word = self.keyboard.word();
+        if let Some((script, index)) = &mut self.input_script {
+            word = script.get(*index).copied().unwrap_or(0);
+            *index += 1;
+        }
+        if !self.script_keys.is_empty() {
+            word = script_keys_mask(&self.script_keys, self.frame);
+        }
+        poll_input_frame(&mut self.input, word, &pad);
+        if self.input.pressed & PAUSE != 0 && self.settings.headless {
+            // Keep automated runs from waiting on the unimplemented menu.
+        }
+    }
+
+    fn add_hud(&mut self) {
+        let scene = SCENE_DEFINITIONS
+            .get(self.world.scene_index)
+            .copied()
+            .unwrap_or(SCENE_DEFINITIONS[0]);
+        self.world.ascii.reset_strings();
+        let task = &self.world.task;
+        let save = &self.world.save_data;
+        let best = save
+            .score_entries
+            .get(self.world.best_shot_index)
+            .map_or(0, |e| e.score_breakdown.final_score);
+        let hi = best.max(task.score);
+        let camera = &self.world.player.camera;
+        let mut gui = |x: f32, y: f32, text: String, color: u32| {
+            self.world.ascii.color = color;
+            self.world
+                .ascii
+                .add_gui_string(crate::core::types::Float3::new(x, y, 0.0), text);
+        };
+        let y = self.world.player.player_position.y;
+        let opacity: u32 = if y < 64.0 {
+            0x40
+        } else if y < 128.0 {
+            (64.0 + (y - 64.0) * (0xff - 0x40) as f32 / 64.0) as u32
+        } else {
+            0xff
+        };
+        gui(128.0, 19.0, format!("HiScore {hi:07}"), (opacity << 24) | 0x00ff_ffff);
+        gui(128.0, 32.0, format!("  Score {:07}", task.score), (opacity << 24) | 0x00ff_ffff);
+        let photo_color = (opacity << 24) | 0x00df_efff;
+        gui(
+            409.0,
+            19.0,
+            format!("Photo {:02}/{:02}", camera.photo_index, camera.photo_limit),
+            photo_color,
+        );
+        if scene.group != 10 {
+            gui(
+                472.0,
+                32.0,
+                format!("{:2}-{}", scene.group + 1, scene.scene + 1),
+                photo_color,
+            );
+        } else {
+            gui(472.0, 32.0, format!("EX-{}", scene.scene + 1), photo_color);
+        }
+    }
+
+    fn draw(&mut self) {
+        self.recorder.begin_frame();
+        let clear = if self.world.card.is_some() {
+            let c = self.world.clear_color;
+            [
+                (c & 0xff) as u8,
+                ((c >> 8) & 0xff) as u8,
+                ((c >> 16) & 0xff) as u8,
+                ((c >> 24) & 0xff) as u8,
+            ]
+        } else {
+            [0, 0, 0, 255]
+        };
+        self.recorder.clear_color = clear;
+        if self.world.background.anm.is_none() {
+            self.recorder.clear(Rect::FULL, clear);
+        }
+        self.add_hud();
+        self.world.draw_world(&mut self.recorder);
+        // Manager-owned VMs (camera frame, HUD, card, front pieces).
+        for layer in 0..9 {
+            self.world.anm.draw_layer(layer, &mut self.recorder);
+        }
+        self.world
+            .ascii
+            .draw_gui_strings_queue(&mut self.world.anm, &mut self.recorder);
+        self.world
+            .ascii
+            .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
+        if let Err(e) = self.gfx.render(&self.recorder) {
+            log::error!("render failed: {e:#}");
+        }
+    }
+
+    fn flush_sounds(&mut self) {
+        let played = self.world.sound.flush(i32::from(self.cfg.sfx_volume));
+        for effect in played {
+            self.audio.play_se(effect.source, effect.pan, effect.volume);
+        }
+    }
+
+    fn step_frame(&mut self) {
+        self.poll_input();
+        if self.world.task.capture_active || self.world.stage.capturing {
+            if let Ok(img) = self.gfx.read_frame() {
+                self.world.last_frame_width = img.width();
+                self.world.last_frame_height = img.height();
+                self.world.last_frame_rgba = Some(img.into_raw());
+            }
+        }
+        let warning = self.world.update(&self.input, &mut self.recorder);
+        let _ = warning;
+        self.world.anm.update_primary();
+        self.world.anm.update_secondary();
+        self.flush_sounds();
+        self.audio.process_sound_commands();
+        self.audio.service_bgm_fades();
+        self.frame += 1;
+    }
+
+    fn save_on_exit(&mut self) {
+        if self.settings.is_tool_run() {
+            return;
+        }
+        let Some(dir) = &self.save_dir else {
+            return;
+        };
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            log::warn!("save dir {}: {e}", dir.display());
+            return;
+        }
+        let _ = std::fs::write(dir.join("th095.cfg"), self.cfg.to_bytes());
+        let (bytes, _) = self.world.save_data.serialize_score_file(None, None);
+        let _ = std::fs::write(dir.join("scoreth095.dat"), bytes);
+    }
+
+    fn maybe_dump(&mut self) {
+        let path = if let Some(p) = &self.settings.dump_frame {
+            if self.settings.dump_at_frame == Some(self.frame) {
+                Some(p.clone())
+            } else {
+                None
+            }
+        } else if let Some(frame) = self.settings.shot_frame
+            && self.frame >= frame
+        {
+            Some(std::path::PathBuf::from("/tmp/th095_shot.png"))
+        } else {
+            None
+        };
+        let Some(path) = path else {
+            return;
+        };
+        match self.gfx.read_frame() {
+            Ok(img) => {
+                if let Some((w, h)) = self.settings.shot_size {
+                    let scaled = image::imageops::resize(
+                        &img,
+                        w,
+                        h,
+                        image::imageops::FilterType::Nearest,
+                    );
+                    let _ = scaled.save(&path);
+                } else {
+                    let _ = img.save(&path);
+                }
+                log::info!("dumped frame {} to {}", self.frame, path.display());
+            }
+            Err(e) => log::error!("capture failed: {e:#}"),
+        }
+    }
+}
+
+fn select_scene(settings: &Settings) -> usize {
+    let group = settings.scene_group.unwrap_or(0);
+    let scene = settings.scene.unwrap_or(0);
+    SCENE_DEFINITIONS
+        .iter()
+        .position(|s| s.group == group && s.scene == scene)
+        .unwrap_or(0)
+}
+
+enum Shell {
+    Loading,
+    Running(Box<Running>),
+}
+
+enum UserEvent {
+    Ready(Box<Running>),
+    Failed { msg: String },
+}
+
+struct App {
+    shell: Shell,
+    window: Option<Arc<Window>>,
+    step: Option<std::pin::Pin<Box<dyn std::future::Future<Output = UserEvent>>>>,
+    setup: Settings,
+    source: Source,
+    display: Display,
+}
+
+#[derive(Clone, Copy)]
+struct Display {
+    alt: bool,
+    fullscreen: bool,
+    headless: bool,
+}
+
+impl App {
+    fn new(source: Source, s: Settings) -> Self {
+        let headless = s.headless;
+        Self {
+            shell: Shell::Loading,
+            window: None,
+            step: None,
+            display: Display {
+                alt: false,
+                fullscreen: !headless,
+                headless,
+            },
+            setup: s,
+            source,
+        }
+    }
+
+    fn window(&self) -> &Arc<Window> {
+        self.window.as_ref().expect("window")
+    }
+
+    fn spawn(
+        &mut self,
+        el: &ActiveEventLoop,
+        fut: impl std::future::Future<Output = UserEvent> + 'static,
+    ) {
+        self.step = Some(Box::pin(fut));
+        self.poll_step(el);
+    }
+
+    fn poll_step(&mut self, el: &ActiveEventLoop) {
+        let Some(mut fut) = self.step.take() else {
+            return;
+        };
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match fut.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(ev) => {
+                el.set_control_flow(ControlFlow::Wait);
+                self.user_event(el, ev);
+            }
+            std::task::Poll::Pending => {
+                self.step = Some(fut);
+                el.set_control_flow(ControlFlow::Poll);
+            }
+        }
+    }
+
+    fn set_fullscreen(&mut self, on: bool) {
+        if self.display.headless {
+            return;
+        }
+        self.display.fullscreen = on;
+        let window = self.window();
+        if on {
+            window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        } else {
+            window.set_fullscreen(None);
+            let _ = window.request_inner_size(LogicalSize::new(
+                DEFAULT_WINDOW_WIDTH,
+                DEFAULT_WINDOW_HEIGHT,
+            ));
+        }
+    }
+
+    fn report_failure(&mut self, el: &ActiveEventLoop, msg: &str) {
+        crate::crashlog::report("start-up failure", msg, None);
+        eprintln!("th095: The game could not start:\n{msg}");
+        el.exit();
+    }
+
+    fn close(&mut self, el: &ActiveEventLoop) {
+        if let Shell::Running(r) = &mut self.shell {
+            r.save_on_exit();
+        }
+        el.exit();
+    }
+}
+
+impl ApplicationHandler<UserEvent> for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let window = Arc::new(
+            el.create_window(window_attrs(
+                self.display.fullscreen,
+                self.display.headless,
+            ))
+            .expect("window"),
+        );
+        if self.display.fullscreen && !self.display.headless {
+            window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        } else if !self.display.headless {
+            let _ = window.request_inner_size(LogicalSize::new(
+                DEFAULT_WINDOW_WIDTH,
+                DEFAULT_WINDOW_HEIGHT,
+            ));
+        }
+        self.window = Some(window.clone());
+        let display = el.owned_display_handle();
+        let s = self.setup.clone();
+        let source = self.source.clone();
+        self.spawn(el, async move {
+            let gfx = match Gfx::new(window.clone(), display).await {
+                Ok(g) => g,
+                Err(e) => return failed(e).await,
+            };
+            match Running::new(gfx, source, s) {
+                Ok(r) => UserEvent::Ready(Box::new(r)),
+                Err(e) => failed(e).await,
+            }
+        });
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent) {
+        match ev {
+            UserEvent::Ready(mut r) => {
+                r.pacer.start(Instant::now());
+                self.shell = Shell::Running(r);
+                self.window().request_redraw();
+            }
+            UserEvent::Failed { msg } => self.report_failure(el, &msg),
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.step.is_some() {
+            self.poll_step(el);
+            return;
+        }
+        if let Shell::Running(r) = &mut self.shell {
+            if r.quit {
+                self.close(el);
+                return;
+            }
+            let now = Instant::now();
+            match r.pacer.poll(now) {
+                Tick::Run(_) => {
+                    if r.pacer.is_fast() {
+                        el.set_control_flow(ControlFlow::Poll);
+                    }
+                    self.window().request_redraw();
+                }
+                Tick::Wait(_) => {
+                    el.set_control_flow(ControlFlow::WaitUntil(r.pacer.next_deadline()));
+                }
+            }
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        match ev {
+            WindowEvent::CloseRequested => self.close(el),
+            WindowEvent::ModifiersChanged(m) => {
+                self.display.alt = m.state().alt_key();
+            }
+            WindowEvent::Resized(size) => {
+                if let Shell::Running(r) = &mut self.shell {
+                    r.gfx.resize(size.width, size.height);
+                }
+                self.window().request_redraw();
+            }
+            WindowEvent::Focused(f) => {
+                if let Shell::Running(r) = &mut self.shell {
+                    r.keyboard.set_focus(f);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(k) = event.physical_key {
+                    if event.state == ElementState::Pressed && is_fullscreen_key(self.display.alt, k) {
+                        self.set_fullscreen(!self.display.fullscreen);
+                        return;
+                    }
+                    if let Shell::Running(r) = &mut self.shell {
+                        r.keyboard.key(k, event.state == ElementState::Pressed);
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                let quit = if let Shell::Running(r) = &mut self.shell {
+                    let fast = r.pacer.is_fast();
+                    let steps = if fast { r.pacer.turbo().max(1) } else { 1 };
+                    for _ in 0..steps {
+                        r.step_frame();
+                        r.maybe_dump();
+                        if r.settings
+                            .exit_after_frames
+                            .is_some_and(|limit| r.frame >= limit)
+                        {
+                            r.quit = true;
+                            break;
+                        }
+                    }
+                    r.draw();
+                    r.quit || r.gfx.exit_requested()
+                } else {
+                    false
+                };
+                if quit {
+                    self.close(el);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn failed(e: anyhow::Error) -> UserEvent {
+    log::error!("startup failed: {e:#}");
+    UserEvent::Failed {
+        msg: format!("{e:#}"),
+    }
+}
+
+fn is_fullscreen_key(alt: bool, key: KeyCode) -> bool {
+    match key {
+        KeyCode::F11 => true,
+        KeyCode::Enter | KeyCode::NumpadEnter => alt,
+        _ => false,
+    }
+}
+
+fn window_attrs(fullscreen: bool, headless: bool) -> winit::window::WindowAttributes {
+    let attrs = Window::default_attributes()
+        .with_title(WINDOW_TITLE)
+        .with_visible(!headless);
+    let attrs = crate::icon::attrs(attrs);
+    attrs
+        .with_inner_size(LogicalSize::new(
+            DEFAULT_WINDOW_WIDTH,
+            DEFAULT_WINDOW_HEIGHT,
+        ))
+        .with_resizable(false)
+        .with_fullscreen((fullscreen && !headless).then_some(Fullscreen::Borderless(None)))
+}
+
+/// Runs the game window with the given data source and settings.
+pub fn run(source: Source, s: Settings) {
+    let el = EventLoop::<UserEvent>::with_user_event()
+        .build()
+        .expect("event loop");
+    let mut app = App::new(source, s);
+    if let Err(e) = el.run_app(&mut app) {
+        log::error!("event loop: {e}");
+    }
+}
+
+pub fn title() -> &'static str {
+    WINDOW_TITLE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_title_is_exact() {
+        let chars: Vec<char> = WINDOW_TITLE.chars().collect();
+        assert_eq!(chars[5], '\u{3000}');
+        assert_eq!(chars[6], '\u{ff5e}');
+        assert!(WINDOW_TITLE.starts_with("東方文花帖\u{3000}\u{ff5e} Shoot the Bullet."));
+        assert_eq!(title(), WINDOW_TITLE);
+    }
+
+    #[test]
+    fn bmp_header_and_size() {
+        let rgba = vec![255u8; 2 * 2 * 4];
+        let bmp = encode_bmp_24_rgba(2, 2, &rgba);
+        assert_eq!(&bmp[0..2], b"BM");
+        assert_eq!(bmp.len(), 54 + 16);
+        assert_eq!(u32::from_le_bytes(bmp[2..6].try_into().expect("slice")), 70);
+        assert_eq!(&bmp[54..70], &[255, 255, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0]);
+    }
+}
