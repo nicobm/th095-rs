@@ -1247,6 +1247,12 @@ impl PhotoWorld {
                 &score_data,
             );
         }
+        if let Some(card) = self.card.as_ref() {
+            let comment = &mut self.stage.slots[slot].comment;
+            comment.fill(0);
+            let n = comment.len().min(card.text.len());
+            comment[..n].copy_from_slice(&card.text[..n]);
+        }
         self.player.camera.photos_taken += 1;
         self.player.camera.charge -= 1.0;
         if self.player.camera.charge <= 0.0 {
@@ -1734,7 +1740,11 @@ impl PhotoWorld {
         input: &crate::core::input::InputBinding,
         rec: &mut Recorder,
     ) -> Option<bool> {
+        let completion_before = self.task.completion_timer.current;
         let warning = self.task.update(input, false);
+        if completion_before > 0 && self.task.completion_timer.current <= 0 {
+            self.restart_photo_target_ecls();
+        }
         if self.task.gameplay_load_failed {
             return warning;
         }

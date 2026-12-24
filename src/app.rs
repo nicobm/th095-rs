@@ -9,10 +9,13 @@ use crate::core::anm::LoadedId;
 use crate::core::background::Background;
 use crate::core::effect::PhotoEffectManager;
 use crate::core::enemy::{PHOTO_ENEMY_POOL_CAPACITY, PhotoEnemy, PhotoEnemyTimeline};
-use crate::core::input::{InputBinding, PAUSE, poll_input_frame, script_keys_mask};
+use crate::core::input::{
+    AIM, DOWN, ENTER, InputBinding, LEFT, MENU, PAUSE, PHOTO, RIGHT, UP, poll_input_frame,
+    script_keys_mask,
+};
 use crate::core::item::PhotoItemManager;
 use crate::core::player::PhotoPlayer;
-use crate::core::scene::{SCENE_DEFINITIONS, SceneDef};
+use crate::core::scene::{SCENE_GROUP_COUNT, SCENE_DEFINITIONS, SceneDef, scene_groups};
 use crate::core::stage::PhotoStage;
 use crate::core::task::{PhotoTask, ReplayMode};
 use crate::core::world::PhotoWorld;
@@ -22,7 +25,7 @@ use crate::formats::score::ResultSaveData;
 use crate::formats::sht::PhotoSht;
 use crate::formats::std::StageData;
 use crate::joystick::Joystick;
-use crate::out::drawlist::{Recorder, Renderer, Rect};
+use crate::out::drawlist::{Blend, Recorder, Renderer, Rect};
 use crate::pacer::{Pacer, Tick};
 use crate::platform::Keyboard;
 use crate::render::gfx::Gfx;
@@ -81,6 +84,16 @@ pub fn encode_bmp_24_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Screen {
+    Title,
+    SceneSelect,
+    Options,
+    Playing,
+    Paused,
+    Result,
+}
+
 struct Running {
     gfx: Gfx,
     source: Source,
@@ -102,6 +115,11 @@ struct Running {
     bullet_loaded: Option<LoadedId>,
     player_loaded: Option<LoadedId>,
     photo_loaded: Option<LoadedId>,
+    screen: Screen,
+    menu_selection: usize,
+    menu_group: usize,
+    menu_scene: usize,
+    result_cleared: bool,
 }
 
 impl Running {
@@ -177,6 +195,16 @@ impl Running {
         }
 
         let initial_scene = select_scene(&settings);
+        let direct_start = settings.scene_group.is_some()
+            || settings.scene.is_some()
+            || settings.script_keys.is_some();
+        let start_group = settings.scene_group.unwrap_or(0).min(SCENE_GROUP_COUNT - 1);
+        let start_scene = settings.scene.unwrap_or(0);
+        let screen = if direct_start {
+            Screen::Playing
+        } else {
+            Screen::Title
+        };
         let mut running = Self {
             gfx,
             source,
@@ -198,8 +226,17 @@ impl Running {
             bullet_loaded,
             player_loaded,
             photo_loaded,
+            screen,
+            menu_selection: 0,
+            menu_group: start_group,
+            menu_scene: start_scene,
+            result_cleared: false,
         };
-        running.load_scene(initial_scene)?;
+        if screen == Screen::Playing {
+            running.load_scene(initial_scene)?;
+        } else {
+            running.play_title_music();
+        }
         Ok(running)
     }
 
@@ -222,6 +259,12 @@ impl Running {
             .ok_or_else(|| anyhow::anyhow!("front.anm missing"))?;
         let ascii_loaded = self.world.ascii_anm;
 
+        // Clear previous scene VMs while keeping loaded resources/textures.
+        self.world.anm.clear_all_vms();
+        self.world.last_frame_rgba = None;
+        self.world.card = None;
+        self.world.screen_effects.clear();
+        self.world.sound.clear();
         // Stage background.
         self.world.anm.release_anm(4);
         let stage_raw = source
@@ -400,7 +443,258 @@ impl Running {
         }
     }
 
-    fn draw(&mut self) {
+    fn play_title_music(&mut self) {
+        if !self.audio.track_names().is_empty() {
+            self.audio.play_bgm_name("th095_00.wav");
+        }
+    }
+
+    fn save_progress(&mut self) {
+        if self.settings.is_tool_run() {
+            return;
+        }
+        let Some(dir) = self.save_dir.clone() else {
+            return;
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log::warn!("save dir {}: {e}", dir.display());
+            return;
+        }
+        let _ = std::fs::write(dir.join("th095.cfg"), self.cfg.to_bytes());
+        let Some(scene) = SCENE_DEFINITIONS.get(self.world.scene_index).copied() else {
+            return;
+        };
+        let (score_bytes, bestshot) = self
+            .world
+            .save_data
+            .serialize_score_file(Some(&scene), None);
+        if let Err(e) = std::fs::write(dir.join("scoreth095.dat"), score_bytes) {
+            log::warn!("scoreth095.dat: {e}");
+        }
+        if let Some((path, bytes)) = bestshot {
+            let target = dir.join(path);
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Err(e) = std::fs::write(&target, bytes) {
+                log::warn!("{}: {e}", target.display());
+            }
+        }
+    }
+
+    fn start_scene_index(&mut self, scene_index: usize) {
+        match self.load_scene(scene_index) {
+            Ok(()) => {
+                if let Some(scene) = SCENE_DEFINITIONS.get(scene_index) {
+                    self.menu_group = scene.group;
+                    self.menu_scene = scene.scene;
+                }
+                self.screen = Screen::Playing;
+                self.menu_selection = 0;
+            }
+            Err(e) => {
+                log::error!("scene {scene_index} start failed: {e:#}");
+            }
+        }
+    }
+
+    fn retry_scene(&mut self) {
+        let index = self.world.scene_index;
+        self.start_scene_index(index);
+    }
+
+    fn enter_result(&mut self) {
+        self.save_progress();
+        self.screen = Screen::Result;
+        self.menu_selection = 0;
+        self.result_cleared = self.world.task.photo_limit_transition_complete
+            && !self.world.task.player_death_transition_complete;
+        self.audio.stop_bgm();
+    }
+
+    fn return_to_title(&mut self) {
+        self.save_progress();
+        self.world.anm.clear_all_vms();
+        self.world.card = None;
+        self.world.screen_effects.clear();
+        self.world.sound.clear();
+        self.world.task = PhotoTask::new();
+        self.world.last_frame_rgba = None;
+        self.screen = Screen::Title;
+        self.menu_selection = 0;
+        self.play_title_music();
+    }
+
+    fn return_to_scene_select(&mut self) {
+        self.save_progress();
+        self.world.anm.clear_all_vms();
+        self.world.card = None;
+        self.world.screen_effects.clear();
+        self.world.sound.clear();
+        self.world.task = PhotoTask::new();
+        self.world.last_frame_rgba = None;
+        if let Some(scene) = SCENE_DEFINITIONS.get(self.world.scene_index) {
+            self.menu_group = scene.group;
+            self.menu_scene = scene.scene;
+        }
+        self.screen = Screen::SceneSelect;
+        self.menu_selection = 0;
+        self.play_title_music();
+    }
+
+    fn menu_nav(&mut self) -> u16 {
+        self.input.pressed | self.input.repeated
+    }
+
+    fn menu_confirm(&self) -> bool {
+        self.input.pressed & (ENTER | PHOTO) != 0
+    }
+
+    fn menu_cancel(&self) -> bool {
+        self.input.pressed & (MENU | AIM) != 0
+    }
+
+    fn step_title(&mut self) {
+        let count = 3;
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + count - 1) % count;
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % count;
+        }
+        if self.menu_confirm() {
+            match self.menu_selection {
+                0 => {
+                    self.screen = Screen::SceneSelect;
+                    self.menu_selection = 0;
+                    let group = self.menu_group.min(SCENE_GROUP_COUNT - 1);
+                    let max_scene = scene_groups()[group].len().saturating_sub(1);
+                    self.menu_group = group;
+                    self.menu_scene = self.menu_scene.min(max_scene);
+                }
+                1 => {
+                    self.screen = Screen::Options;
+                    self.menu_selection = 0;
+                }
+                2 => self.quit = true,
+                _ => {}
+            }
+        }
+    }
+
+    fn step_scene_select(&mut self) {
+        if self.menu_cancel() {
+            self.screen = Screen::Title;
+            self.menu_selection = 0;
+            return;
+        }
+        let groups = scene_groups();
+        if self.menu_nav() & LEFT != 0 {
+            self.menu_group = (self.menu_group + SCENE_GROUP_COUNT - 1) % SCENE_GROUP_COUNT;
+            self.menu_selection = 0;
+        }
+        if self.menu_nav() & RIGHT != 0 {
+            self.menu_group = (self.menu_group + 1) % SCENE_GROUP_COUNT;
+            self.menu_selection = 0;
+        }
+        let scenes = groups[self.menu_group];
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + scenes.len() - 1) % scenes.len();
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % scenes.len();
+        }
+        if self.menu_confirm() {
+            if self.menu_selection < scenes.len() {
+                let scene = &scenes[self.menu_selection];
+                if self.world.save_data.is_scene_group_unlocked(scene.group) {
+                    let index = SCENE_DEFINITIONS
+                        .iter()
+                        .position(|d| {
+                            d.group == scene.group
+                                && d.scene == scene.scene
+                                && d.score_entry_index == scene.score_entry_index
+                        })
+                        .unwrap_or(scene.score_entry_index);
+                    self.start_scene_index(index);
+                }
+            }
+        }
+    }
+
+    fn step_options(&mut self) {
+        let items = 3;
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + items - 1) % items;
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % items;
+        }
+        let delta = if self.menu_nav() & LEFT != 0 {
+            -5
+        } else if self.menu_nav() & RIGHT != 0 {
+            5
+        } else {
+            0
+        };
+        if delta != 0 {
+            if self.menu_selection == 0 {
+                let v = (i32::from(self.cfg.music_volume) + delta).clamp(0, 100);
+                self.cfg.music_volume = v as i8;
+                self.audio.set_bgm_volume(v);
+            } else if self.menu_selection == 1 {
+                let v = (i32::from(self.cfg.sfx_volume) + delta).clamp(0, 100);
+                self.cfg.sfx_volume = v as i8;
+                self.audio.set_sfx_volume(v);
+            }
+        }
+        if self.menu_cancel() || (self.menu_confirm() && self.menu_selection == 2) {
+            self.screen = Screen::Title;
+            self.menu_selection = 0;
+        }
+    }
+
+    fn step_paused(&mut self) {
+        let items = 4;
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + items - 1) % items;
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % items;
+        }
+        if self.menu_cancel() || (self.menu_confirm() && self.menu_selection == 0) {
+            self.screen = Screen::Playing;
+            return;
+        }
+        if self.menu_confirm() {
+            match self.menu_selection {
+                1 => self.retry_scene(),
+                2 => self.return_to_scene_select(),
+                3 => self.return_to_title(),
+                _ => {}
+            }
+        }
+    }
+
+    fn step_result(&mut self) {
+        let items = 3;
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + items - 1) % items;
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % items;
+        }
+        if self.menu_confirm() {
+            match self.menu_selection {
+                0 => self.retry_scene(),
+                1 => self.return_to_scene_select(),
+                2 => self.return_to_title(),
+                _ => {}
+            }
+        }
+    }
+
+    fn draw_world_scene(&mut self, show_overlay: bool) {
         self.recorder.begin_frame();
         let clear = if self.world.card.is_some() {
             let c = self.world.clear_color;
@@ -419,7 +713,6 @@ impl Running {
         }
         self.add_hud();
         self.world.draw_world(&mut self.recorder);
-        // Manager-owned VMs (camera frame, HUD, card, front pieces).
         for layer in 0..9 {
             self.world.anm.draw_layer(layer, &mut self.recorder);
         }
@@ -429,8 +722,311 @@ impl Running {
         self.world
             .ascii
             .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
+        if show_overlay {
+            self.draw_pause_overlay();
+        }
         if let Err(e) = self.gfx.render(&self.recorder) {
             log::error!("render failed: {e:#}");
+        }
+    }
+
+    fn bgra(rgb: u32, alpha: u8) -> [u8; 4] {
+        [
+            (rgb & 0xff) as u8,
+            ((rgb >> 8) & 0xff) as u8,
+            ((rgb >> 16) & 0xff) as u8,
+            alpha,
+        ]
+    }
+
+    fn push_centered(&mut self, y: f32, text: &str, rgb: u32, alpha: u8, scale: f32) {
+        let mut width = 0.0f32;
+        for ch in text.chars() {
+            width += if ch.is_ascii() { 8.5 } else { 16.0 } * scale;
+        }
+        let x = ((640.0 - width) * 0.5).max(16.0);
+        self.recorder.draw_text(
+            x,
+            y,
+            text.to_owned(),
+            Self::bgra(rgb, alpha),
+            scale,
+        );
+    }
+
+    fn draw_menu_theme(&mut self) {
+        self.recorder.begin_frame();
+        let bg = [10, 6, 12, 255];
+        self.recorder.clear_color = bg;
+        self.recorder.clear(Rect::FULL, bg);
+        // Framed side columns and viewfinder corner brackets.
+        let gold = Self::bgra(0xe8d8a0, 255);
+        self.recorder.draw_rect(Rect::new(24.0, 24.0, 4.0, 432.0), gold, Blend::Alpha);
+        self.recorder.draw_rect(Rect::new(612.0, 24.0, 4.0, 432.0), gold, Blend::Alpha);
+        let crimson = Self::bgra(0xb31d38, 220);
+        self.recorder.draw_rect(Rect::new(40.0, 40.0, 3.0, 400.0), crimson, Blend::Alpha);
+        self.recorder.draw_rect(Rect::new(597.0, 40.0, 3.0, 400.0), crimson, Blend::Alpha);
+        self.recorder.draw_rect(Rect::new(56.0, 34.0, 528.0, 2.0), gold, Blend::Alpha);
+        self.recorder.draw_rect(Rect::new(56.0, 444.0, 528.0, 2.0), gold, Blend::Alpha);
+    }
+
+    fn draw_pause_overlay(&mut self) {
+        self.recorder
+            .draw_rect(Rect::FULL, [0, 0, 0, 185], Blend::Alpha);
+        self.push_centered(130.0, "PAUSED", 0xe8d8a0, 255, 1.8);
+        let items = ["Resume", "Retry", "Scene Select", "Quit to Title"];
+        for (i, item) in items.iter().enumerate() {
+            let selected = i == self.menu_selection;
+            let text = if selected {
+                format!("> {item} <")
+            } else {
+                (*item).to_owned()
+            };
+            self.push_centered(
+                220.0 + i as f32 * 38.0,
+                &text,
+                if selected { 0xffe9b0 } else { 0xb0b0c0 },
+                if selected { 255 } else { 190 },
+                1.15,
+            );
+        }
+        self.push_centered(
+            415.0,
+            "Enter/Z: confirm   Esc/X: resume",
+            0x9a9080,
+            190,
+            0.85,
+        );
+    }
+
+    fn draw_title_menu(&mut self) {
+        self.draw_menu_theme();
+        self.push_centered(96.0, "東方文花帖　～ Shoot the Bullet.", 0xffe9b0, 255, 1.35);
+        self.push_centered(140.0, "TH095-rs — Touhou 9.5 Photo Game", 0xb85a6a, 255, 0.85);
+        let items = ["Start Game", "Options", "Quit"];
+        for (i, item) in items.iter().enumerate() {
+            let selected = i == self.menu_selection;
+            let text = if selected {
+                format!("> {item} <")
+            } else {
+                (*item).to_owned()
+            };
+            self.push_centered(
+                240.0 + i as f32 * 42.0,
+                &text,
+                if selected { 0xffe9b0 } else { 0xb0b0c0 },
+                if selected { 255 } else { 180 },
+                1.2,
+            );
+        }
+        self.push_centered(
+            405.0,
+            "Up/Down: select   Enter/Z: confirm",
+            0x9a9080,
+            190,
+            0.85,
+        );
+        let version = crate::version::label();
+        self.push_centered(448.0, &version, 0x6f6870, 220, 0.65);
+    }
+
+    fn draw_scene_select_menu(&mut self) {
+        self.draw_menu_theme();
+        self.push_centered(62.0, "SCENE SELECT", 0xffe9b0, 255, 1.45);
+        self.push_centered(
+            100.0,
+            &format!("Group {}/{}", self.menu_group + 1, SCENE_GROUP_COUNT),
+            0xdfefff,
+            255,
+            0.95,
+        );
+        let groups = scene_groups();
+        let scenes = groups[self.menu_group];
+        let unlocked = self
+            .world
+            .save_data
+            .is_scene_group_unlocked(self.menu_group);
+        if !unlocked {
+            self.push_centered(
+                150.0,
+                "LOCKED — capture photos to unlock this group",
+                0xc04060,
+                255,
+                0.95,
+            );
+        } else {
+            for (i, scene) in scenes.iter().enumerate() {
+                let selected = i == self.menu_selection;
+                let entry = &self.world.save_data.score_entries[scene.score_entry_index];
+                let best = entry.score_breakdown.final_score;
+                let captured = entry.flag_bits.captured();
+                let label = if self.menu_group != 10 {
+                    format!(
+                        "{}{}-{}  {:<6}  Best {:07}",
+                        if selected { ">" } else { " " },
+                        scene.group + 1,
+                        scene.scene + 1,
+                        if captured { "CLEAR" } else { "" },
+                        best
+                    )
+                } else {
+                    format!(
+                        "{}EX-{}  {:<6}  Best {:07}",
+                        if selected { ">" } else { " " },
+                        scene.scene + 1,
+                        if captured { "CLEAR" } else { "" },
+                        best
+                    )
+                };
+                self.recorder.draw_text(
+                    118.0,
+                    162.0 + i as f32 * 30.0,
+                    label,
+                    Self::bgra(if selected { 0xffe9b0 } else { 0xb0b0c0 }, if selected { 255 } else { 190 }),
+                    if selected { 1.05 } else { 0.95 },
+                );
+            }
+        }
+        self.push_centered(
+            420.0,
+            "Left/Right: group   Up/Down: scene   Enter/Z: play   Esc/X: back",
+            0x9a9080,
+            190,
+            0.78,
+        );
+    }
+
+    fn draw_options_menu(&mut self) {
+        self.draw_menu_theme();
+        self.push_centered(95.0, "OPTIONS", 0xffe9b0, 255, 1.5);
+        let entries = [
+            format!("Music Volume   < {:3} >", self.cfg.music_volume),
+            format!("SFX Volume     < {:3} >", self.cfg.sfx_volume),
+            "Back".to_owned(),
+        ];
+        for (i, entry) in entries.iter().enumerate() {
+            let selected = i == self.menu_selection;
+            let text = if selected {
+                format!("> {entry} <")
+            } else {
+                entry.clone()
+            };
+            self.push_centered(
+                205.0 + i as f32 * 44.0,
+                &text,
+                if selected { 0xffe9b0 } else { 0xb0b0c0 },
+                if selected { 255 } else { 185 },
+                1.15,
+            );
+        }
+        self.push_centered(
+            405.0,
+            "Up/Down: select   Left/Right: adjust   Enter/Esc: back",
+            0x9a9080,
+            190,
+            0.85,
+        );
+    }
+
+    fn draw_result_menu(&mut self) {
+        self.draw_menu_theme();
+        self.push_centered(60.0, "RESULT", 0xffe9b0, 255, 1.55);
+        let scene = SCENE_DEFINITIONS
+            .get(self.world.scene_index)
+            .copied()
+            .unwrap_or(SCENE_DEFINITIONS[0]);
+        let scene_label = if scene.group != 10 {
+            format!("Scene {}-{}", scene.group + 1, scene.scene + 1)
+        } else {
+            format!("Extra Scene {}", scene.scene + 1)
+        };
+        self.push_centered(102.0, &scene_label, 0xdfefff, 255, 0.95);
+        self.push_centered(
+            134.0,
+            if self.result_cleared {
+                "CAPTURE COMPLETE"
+            } else {
+                "GAME OVER"
+            },
+            if self.result_cleared { 0xffe9b0 } else { 0xc04060 },
+            255,
+            1.25,
+        );
+        let entry = self
+            .world
+            .save_data
+            .score_entries
+            .get(self.world.best_shot_index)
+            .copied()
+            .unwrap_or_default();
+        let score_lines = [
+            format!("Score: {:07}", self.world.task.score),
+            format!("Best: {:07}", entry.score_breakdown.final_score),
+            format!("Photos taken: {}", self.world.player.camera.photos_taken),
+            format!("Attempts: {}", entry.attempt_count),
+        ];
+        for (i, line) in score_lines.iter().enumerate() {
+            self.push_centered(
+                178.0 + i as f32 * 25.0,
+                line,
+                0xd8d8e0,
+                255,
+                0.95,
+            );
+        }
+        let items = ["Retry", "Scene Select", "Quit to Title"];
+        for (i, item) in items.iter().enumerate() {
+            let selected = i == self.menu_selection;
+            let text = if selected {
+                format!("> {item} <")
+            } else {
+                (*item).to_owned()
+            };
+            self.push_centered(
+                300.0 + i as f32 * 36.0,
+                &text,
+                if selected { 0xffe9b0 } else { 0xb0b0c0 },
+                if selected { 255 } else { 185 },
+                1.1,
+            );
+        }
+        self.push_centered(
+            435.0,
+            "Up/Down: select   Enter/Z: confirm",
+            0x9a9080,
+            190,
+            0.82,
+        );
+    }
+
+    fn draw(&mut self) {
+        match self.screen {
+            Screen::Playing => self.draw_world_scene(false),
+            Screen::Paused => self.draw_world_scene(true),
+            Screen::Title => {
+                self.draw_title_menu();
+                if let Err(e) = self.gfx.render(&self.recorder) {
+                    log::error!("render failed: {e:#}");
+                }
+            }
+            Screen::SceneSelect => {
+                self.draw_scene_select_menu();
+                if let Err(e) = self.gfx.render(&self.recorder) {
+                    log::error!("render failed: {e:#}");
+                }
+            }
+            Screen::Options => {
+                self.draw_options_menu();
+                if let Err(e) = self.gfx.render(&self.recorder) {
+                    log::error!("render failed: {e:#}");
+                }
+            }
+            Screen::Result => {
+                self.draw_result_menu();
+                if let Err(e) = self.gfx.render(&self.recorder) {
+                    log::error!("render failed: {e:#}");
+                }
+            }
         }
     }
 
@@ -441,8 +1037,7 @@ impl Running {
         }
     }
 
-    fn step_frame(&mut self) {
-        self.poll_input();
+    fn step_playing(&mut self) {
         if self.world.task.capture_active || self.world.stage.capturing {
             if let Ok(img) = self.gfx.read_frame() {
                 self.world.last_frame_width = img.width();
@@ -450,30 +1045,41 @@ impl Running {
                 self.world.last_frame_rgba = Some(img.into_raw());
             }
         }
+        if self.input.pressed & PAUSE != 0 {
+            self.screen = Screen::Paused;
+            self.menu_selection = 0;
+            return;
+        }
         let warning = self.world.update(&self.input, &mut self.recorder);
         let _ = warning;
         self.world.anm.update_primary();
         self.world.anm.update_secondary();
         self.flush_sounds();
+        if self.world.task.player_death_transition_complete
+            || self.world.task.photo_limit_transition_complete
+            || self.world.task.result_screen_active
+        {
+            self.enter_result();
+        }
+    }
+
+    fn step_frame(&mut self) {
+        self.poll_input();
+        match self.screen {
+            Screen::Title => self.step_title(),
+            Screen::SceneSelect => self.step_scene_select(),
+            Screen::Options => self.step_options(),
+            Screen::Playing => self.step_playing(),
+            Screen::Paused => self.step_paused(),
+            Screen::Result => self.step_result(),
+        }
         self.audio.process_sound_commands();
         self.audio.service_bgm_fades();
         self.frame += 1;
     }
 
     fn save_on_exit(&mut self) {
-        if self.settings.is_tool_run() {
-            return;
-        }
-        let Some(dir) = &self.save_dir else {
-            return;
-        };
-        if let Err(e) = std::fs::create_dir_all(dir) {
-            log::warn!("save dir {}: {e}", dir.display());
-            return;
-        }
-        let _ = std::fs::write(dir.join("th095.cfg"), self.cfg.to_bytes());
-        let (bytes, _) = self.world.save_data.serialize_score_file(None, None);
-        let _ = std::fs::write(dir.join("scoreth095.dat"), bytes);
+        self.save_progress();
     }
 
     fn maybe_dump(&mut self) {

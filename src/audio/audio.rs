@@ -49,12 +49,12 @@ pub const SOUND_FILE_NAMES: [&str; 37] = [
     "se_timeout2.wav",
     "se_invalid.wav",
     "se_slash.wav",
+    "se_shutter.wav",
     "se_ch00.wav",
     "se_ch01.wav",
-    "se_hint00.wav",
-    "se_extend.wav",
-    "se_bonus3.wav",
-    "se_water.wav",
+    "se_focus.wav",
+    "se_nice.wav",
+    "se_focusin.wav",
 ];
 
 const BGM_RATE: f64 = 44100.0;

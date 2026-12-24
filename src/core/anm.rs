@@ -1147,6 +1147,27 @@ impl AnmManager {
         self.loadeds.get(id)
     }
 
+    /// Removes every manager-owned VM while keeping loaded ANM resources,
+    /// textures and RNG state intact. Used when switching gameplay scenes or
+    /// returning to the menu shell.
+    pub fn clear_all_vms(&mut self) {
+        for slot in &mut self.vms {
+            *slot = VmSlot::default();
+        }
+        self.primary_order.clear();
+        self.secondary_order.clear();
+        for layer in &mut self.draw_layers {
+            layer.clear();
+        }
+        self.next_pool_index = 0;
+        self.active_camera = None;
+        self.screen_shake_x = 0.0;
+        self.screen_shake_y = 0.0;
+        self.mix_color = None;
+        self.suppress_vm_update = false;
+        self.suppress_vm_draw = false;
+    }
+
     pub fn allocate_vm(&mut self) -> usize {
         let start = self.next_pool_index % 0x1000;
         for step in 0..0x1000 {

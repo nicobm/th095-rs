@@ -168,9 +168,9 @@ pub const SOUND_DEFINITIONS: [SoundDefinition; SOUND_DEFINITION_COUNT] = [
     SoundDefinition { source: 31, volume: -300, lifetime: 100 },
     SoundDefinition { source: 32, volume: -300, lifetime: 100 },
     SoundDefinition { source: 33, volume: -300, lifetime: 100 },
-    SoundDefinition { source: 34, volume: -100, lifetime: 100 },
-    SoundDefinition { source: 35, volume: 0, lifetime: 100 },
-    SoundDefinition { source: 36, volume: -800, lifetime: 50 },
+    SoundDefinition { source: 34, volume: -300, lifetime: 100 },
+    SoundDefinition { source: 35, volume: -500, lifetime: 100 },
+    SoundDefinition { source: 36, volume: -500, lifetime: 100 },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,8 +303,9 @@ mod tests {
         assert_eq!(SOUND_DEFINITIONS[4].lifetime, 100);
         assert_eq!(SOUND_DEFINITIONS[14].source, 12);
         assert_eq!(SOUND_DEFINITIONS[38].source, 30);
-        assert_eq!(SOUND_DEFINITIONS[45].source, 35);
-        assert_eq!(SOUND_DEFINITIONS[46].source, 36);
+        assert_eq!(SOUND_DEFINITIONS[44], SoundDefinition { source: 34, volume: -300, lifetime: 100 });
+        assert_eq!(SOUND_DEFINITIONS[45], SoundDefinition { source: 35, volume: -500, lifetime: 100 });
+        assert_eq!(SOUND_DEFINITIONS[46], SoundDefinition { source: 36, volume: -500, lifetime: 100 });
     }
 
     #[test]

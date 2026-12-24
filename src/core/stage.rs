@@ -592,6 +592,10 @@ impl PhotoStage {
                             let current_best = save.score_entries[best_shot_index].score_breakdown.final_score;
                             let locked = save.score_entries[best_shot_index].flag_bits.best_shot_locked();
                             if !locked && self.slots[slot].score > current_best {
+                                let pixels = self.convert_pixels_for_bestshot(
+                                    slot,
+                                    RESULT_BEST_SHOT_BGR24_BYTES,
+                                );
                                 save.score_entries[best_shot_index].score_breakdown = sd;
                                 let rec = &mut save.best_shot_records[best_shot_index];
                                 rec.valid = 1;
@@ -612,10 +616,7 @@ impl PhotoStage {
                                 } else {
                                     -1
                                 };
-                                if slot == PHOTO_STAGE_UNNUMBERED_CAPTURE_SLOT {
-                                    let pixels = self.convert_pixels_for_bestshot(slot, rec.bytes_per_pixel);
-                                    rec.pixel_data = Some(pixels);
-                                }
+                                rec.pixel_data = Some(pixels);
                             }
                         }
                         self.check_effects_requested = true;

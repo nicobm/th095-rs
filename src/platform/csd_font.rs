@@ -75,7 +75,8 @@ fn collect_candidates(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
         }
         let lower = path.to_string_lossy().to_ascii_lowercase();
         if [
-            "cjk", "noto", "gothic", "wqy", "droidsansfallback", "ipa", "vlgothic", "mplus",
+            "cjk", "noto", "gothic", "wqy", "droidsansfallback", "japan", "ipa", "gothic",
+            "han", "mplus", "vlgothic",
         ]
         .iter()
         .any(|k| lower.contains(k))
@@ -87,12 +88,20 @@ fn collect_candidates(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
 
 fn find_font(title: &str) -> Option<PathBuf> {
     let fast = [
+        "/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-droid-sans-fonts/DroidSansFallbackFull.ttf",
         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "/usr/share/fonts/droid/DroidSansFallbackFull.ttf",
         "/usr/share/fonts/droid/DroidSansJapanese.ttf",
+        "/usr/share/fonts/wqy-microhei-fonts/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
+        "/usr/share/fonts/google-noto-serif-cjk-vf-fonts/NotoSerifCJK-VF.ttc",
     ];
     for path in fast {
         let p = Path::new(path);

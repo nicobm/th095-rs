@@ -4,7 +4,7 @@
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-orange.svg)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Pure-Rust Wayland/Vulkan translation of 東方文花帖 ～ Shoot the Bullet.
+Pure-Rust Wayland/Vulkan translation of 東方文花帖　～ Shoot the Bullet.
 
 `th095-rs` is a pure safe-Rust translation of the C++ reconstruction
 [`N0zoM1z0/th095`](https://github.com/N0zoM1z0/th095) for
@@ -97,6 +97,15 @@ th095 --version
 th095 --help
 ```
 
+Without a scene override the game opens on the Rust title menu: **Start Game**
+leads to Scene Select, **Options** adjusts BGM/SFX volume, and **Quit** exits.
+Use the arrow keys to navigate, `Enter` / `Z` to confirm, and `Esc` / `X` to
+go back. During gameplay `Esc` opens the pause menu (Resume, Retry, Scene
+Select, Quit to Title); on player death or completing the photo quota the
+result screen reports score, best score, photos and attempts, and lets you
+retry or return to the menus. Progress, best scores, and Best Shot files are
+saved under the game folder.
+
 ### Controls
 
 The original control layout is supported, along with convenient WASD/J/K/L
@@ -141,7 +150,7 @@ For example, a headless capture run:
 
 ```sh
 TH095_HEADLESS=1 TH095_FAST_FRAMES=1 TH095_EXIT_AFTER_FRAMES=300 \
-TH095_INPUT="220:3,8:2,1:0,60:0" TH095_NO_AUDIO=1 \
+TH095_GROUP=0 TH095_SCENE=0 TH095_INPUT="220:3,8:2,1:0,60:0" TH095_NO_AUDIO=1 \
 TH095_DUMP_FRAME=/tmp/th095.png TH095_DUMP_AT_FRAME=245 \
 ./target/release/th095 --assets /path/to/extracted-th095
 ```
@@ -164,13 +173,15 @@ Implemented in Rust:
   breakdown, best-shot recording, photo stage slots, countdown HUD, screen
   effects and stage/animation rendering.
 - Replay input history and RNG-compatible gameplay simulation.
+- Title menu, scene select, options (BGM/SFX volume), pause menu and result
+  screen, with score/Best Shot/configuration persistence.
 
-The in-game front-end flow (title, scene select, options, music room, help,
-result screen, replay browser and pause menu) is the remaining translation
-milestone; the current build launches directly into the selected gameplay
-scene (default 1-1) and uses the original scene catalog, save files and
-config fields. All gameplay hooks those screens consume are already modelled
-in the core.
+The original ANM-art front-end layouts (animated title and scene-select
+screens, graphical options/music-room/help pages, replay browser and replay
+playback) remain the next translation milestone. The current build uses a
+functional Rust menu shell over the original scene catalog, save files and
+config fields; setting `TH095_GROUP` and `TH095_SCENE` still launches a scene
+directly.
 
 ## Development
 
