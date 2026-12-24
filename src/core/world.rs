@@ -2025,7 +2025,12 @@ impl PhotoWorld {
             } = self;
             front.draw(anm, rec, &task);
         }
-        // Screen effects are drawn by the app renderer through the recorder.
+        // Screen effects (shutter pulse, fades and shakes).
+        let mut effects: Vec<&ScreenEffect> = self.screen_effects.iter().collect();
+        effects.sort_by_key(|effect| effect.draw_priority);
+        for effect in effects {
+            effect.draw(rec);
+        }
         let _ = self.clear_color;
     }
 }

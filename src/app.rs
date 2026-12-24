@@ -133,6 +133,9 @@ struct Running {
     bullet_loaded: Option<LoadedId>,
     player_loaded: Option<LoadedId>,
     photo_loaded: Option<LoadedId>,
+    title_loaded: Option<LoadedId>,
+    title_v_loaded: Option<LoadedId>,
+    title_menu_vms: [u32; 18],
     screen: Screen,
     menu_selection: usize,
     menu_group: usize,
@@ -190,6 +193,8 @@ impl Running {
         let bullet_loaded = load_slot(6, "bullet.anm")?;
         let player_loaded = load_slot(7, "player.anm")?;
         let photo_loaded = load_slot(9, "photo.anm")?;
+        let title_loaded = load_slot(11, "title.anm")?;
+        let title_v_loaded = load_slot(12, "title_v.anm")?;
         world.text_anm = text_loaded;
         world.ascii_anm = ascii_loaded;
         world.capture_anm = capture_loaded;
@@ -250,6 +255,9 @@ impl Running {
             bullet_loaded,
             player_loaded,
             photo_loaded,
+            title_loaded,
+            title_v_loaded,
+            title_menu_vms: [0; 18],
             screen,
             menu_selection: 0,
             menu_group: start_group,
@@ -265,6 +273,7 @@ impl Running {
             running.load_scene(initial_scene)?;
             running.begin_recording();
         } else {
+            running.setup_title_anm();
             running.play_title_music();
         }
         Ok(running)
@@ -470,6 +479,61 @@ impl Running {
             );
         } else {
             gui(472.0, 32.0, format!("EX-{}", scene.scene + 1), photo_color);
+        }
+    }
+
+    fn setup_title_anm(&mut self) {
+        self.world.anm.clear_all_vms();
+        self.title_menu_vms = [0; 18];
+        if let Some(loaded) = self.title_loaded {
+            for script in [0x66, 0x67, 0x19, 0x1a, 0x1b, 0x64, 0x65] {
+                self.world
+                    .anm
+                    .create_vm_variant0(loaded, script, 0);
+            }
+            for choice in 0..6usize {
+                let y = 130.0 + 38.0 * choice as f32;
+                let position = crate::core::types::Float3::new(64.0, y, 0.0);
+                for group in 0..3usize {
+                    let script = (group * 6 + choice) as i32;
+                    self.title_menu_vms[script as usize] =
+                        self.world
+                            .anm
+                            .create_vm_at_screen(loaded, script, position, 0);
+                }
+            }
+        }
+        if let Some(loaded) = self.title_v_loaded {
+            self.world.anm.create_vm_variant0(loaded, 0, 0);
+        }
+        self.update_title_menu_selection();
+    }
+
+    fn setup_submenu_title_anm(&mut self) {
+        self.world.anm.clear_all_vms();
+        self.title_menu_vms = [0; 18];
+        if let Some(loaded) = self.title_loaded {
+            for script in [0x66, 0x67, 0x19, 0x1a, 0x1b, 0x64, 0x65] {
+                self.world
+                    .anm
+                    .create_vm_variant0(loaded, script, 0);
+            }
+        }
+        if let Some(loaded) = self.title_v_loaded {
+            self.world.anm.create_vm_variant0(loaded, 0, 0);
+        }
+    }
+
+    fn update_title_menu_selection(&mut self) {
+        for choice in 0..6usize {
+            let interrupt = if choice == self.menu_selection { 2 } else { 3 };
+            for group in 0..3usize {
+                let script = group * 6 + choice;
+                let id = self.title_menu_vms[script];
+                if id != 0 {
+                    self.world.anm.set_pending_interrupt(id, interrupt);
+                }
+            }
         }
     }
 
@@ -708,6 +772,7 @@ impl Running {
         self.world.last_frame_rgba = None;
         self.replay_recording = None;
         self.replay_playback = None;
+        self.setup_title_anm();
         self.screen = Screen::Title;
         self.menu_selection = 0;
         self.play_title_music();
@@ -727,6 +792,7 @@ impl Running {
         }
         self.replay_recording = None;
         self.replay_playback = None;
+        self.setup_submenu_title_anm();
         self.screen = Screen::SceneSelect;
         self.menu_selection = 0;
         self.play_title_music();
@@ -748,13 +814,16 @@ impl Running {
         let count = 6;
         if self.menu_nav() & UP != 0 {
             self.menu_selection = (self.menu_selection + count - 1) % count;
+            self.update_title_menu_selection();
         }
         if self.menu_nav() & DOWN != 0 {
             self.menu_selection = (self.menu_selection + 1) % count;
+            self.update_title_menu_selection();
         }
         if self.menu_confirm() {
             match self.menu_selection {
                 0 => {
+                    self.setup_submenu_title_anm();
                     self.screen = Screen::SceneSelect;
                     self.menu_selection = 0;
                     let group = self.menu_group.min(SCENE_GROUP_COUNT - 1);
@@ -763,18 +832,22 @@ impl Running {
                     self.menu_scene = self.menu_scene.min(max_scene);
                 }
                 1 => {
+                    self.refresh_replays();
+                    self.setup_submenu_title_anm();
+                    self.screen = Screen::Replay;
+                }
+                2 => {
+                    self.setup_submenu_title_anm();
                     self.screen = Screen::MusicRoom;
                     self.menu_selection = 0;
                 }
-                2 => {
-                    self.refresh_replays();
-                    self.screen = Screen::Replay;
-                }
                 3 => {
+                    self.setup_submenu_title_anm();
                     self.screen = Screen::Options;
                     self.menu_selection = 0;
                 }
                 4 => {
+                    self.setup_submenu_title_anm();
                     self.screen = Screen::Help;
                     self.menu_selection = 0;
                 }
@@ -788,6 +861,7 @@ impl Running {
         let tracks = self.audio.track_names();
         if tracks.is_empty() {
             if self.menu_cancel() || self.menu_confirm() {
+                self.setup_title_anm();
                 self.screen = Screen::Title;
                 self.menu_selection = 0;
             }
@@ -808,6 +882,7 @@ impl Running {
             self.audio.play_bgm_name(&name);
         }
         if self.menu_cancel() {
+            self.setup_title_anm();
             self.screen = Screen::Title;
             self.menu_selection = 0;
             self.play_title_music();
@@ -816,6 +891,7 @@ impl Running {
 
     fn step_replay_browser(&mut self) {
         if self.menu_cancel() {
+            self.setup_title_anm();
             self.screen = Screen::Title;
             self.menu_selection = 0;
             return;
@@ -854,6 +930,7 @@ impl Running {
 
     fn step_help(&mut self) {
         if self.menu_cancel() || self.menu_confirm() {
+            self.setup_title_anm();
             self.screen = Screen::Title;
             self.menu_selection = 0;
         }
@@ -861,6 +938,7 @@ impl Running {
 
     fn step_scene_select(&mut self) {
         if self.menu_cancel() {
+            self.setup_title_anm();
             self.screen = Screen::Title;
             self.menu_selection = 0;
             return;
@@ -926,6 +1004,7 @@ impl Running {
             }
         }
         if self.menu_cancel() || (self.menu_confirm() && self.menu_selection == 2) {
+            self.setup_title_anm();
             self.screen = Screen::Title;
             self.menu_selection = 0;
         }
@@ -1047,6 +1126,22 @@ impl Running {
         self.recorder.draw_rect(Rect::new(56.0, 444.0, 528.0, 2.0), gold, Blend::Alpha);
     }
 
+    fn draw_menu_backdrop(&mut self) {
+        if self.title_loaded.is_some() {
+            self.recorder.begin_frame();
+            let bg = [0, 0, 0, 255];
+            self.recorder.clear_color = bg;
+            self.recorder.clear(Rect::FULL, bg);
+            for layer in 0..9 {
+                self.world.anm.draw_layer(layer, &mut self.recorder);
+            }
+            self.recorder
+                .draw_rect(Rect::new(48.0, 48.0, 544.0, 384.0), [0, 0, 0, 170], Blend::Alpha);
+        } else {
+            self.draw_menu_theme();
+        }
+    }
+
     fn draw_pause_overlay(&mut self) {
         self.recorder
             .draw_rect(Rect::FULL, [0, 0, 0, 185], Blend::Alpha);
@@ -1077,10 +1172,27 @@ impl Running {
     }
 
     fn draw_title_menu(&mut self) {
+        if self.title_loaded.is_some() {
+            self.recorder.begin_frame();
+            let bg = [0, 0, 0, 255];
+            self.recorder.clear_color = bg;
+            self.recorder.clear(Rect::FULL, bg);
+            for layer in 0..9 {
+                self.world.anm.draw_layer(layer, &mut self.recorder);
+            }
+            self.recorder.draw_text(
+                64.0,
+                452.0,
+                "Up/Down: select   Enter/Z: confirm",
+                Self::bgra(0xb0a890, 210),
+                0.75,
+            );
+            return;
+        }
         self.draw_menu_theme();
         self.push_centered(96.0, "東方文花帖　～ Shoot the Bullet.", 0xffe9b0, 255, 1.35);
         self.push_centered(140.0, "TH095-rs — Touhou 9.5 Photo Game", 0xb85a6a, 255, 0.85);
-        let items = ["Start Game", "Music Room", "Replay", "Options", "Help", "Quit"];
+        let items = ["Start Game", "Replay", "Music Room", "Options", "Help", "Quit"];
         for (i, item) in items.iter().enumerate() {
             let selected = i == self.menu_selection;
             let text = if selected {
@@ -1108,7 +1220,7 @@ impl Running {
     }
 
     fn draw_scene_select_menu(&mut self) {
-        self.draw_menu_theme();
+        self.draw_menu_backdrop();
         self.push_centered(62.0, "SCENE SELECT", 0xffe9b0, 255, 1.45);
         self.push_centered(
             100.0,
@@ -1174,7 +1286,7 @@ impl Running {
     }
 
     fn draw_options_menu(&mut self) {
-        self.draw_menu_theme();
+        self.draw_menu_backdrop();
         self.push_centered(95.0, "OPTIONS", 0xffe9b0, 255, 1.5);
         let entries = [
             format!("Music Volume   < {:3} >", self.cfg.music_volume),
@@ -1277,7 +1389,7 @@ impl Running {
     }
 
     fn draw_music_room_menu(&mut self) {
-        self.draw_menu_theme();
+        self.draw_menu_backdrop();
         self.push_centered(62.0, "MUSIC ROOM", 0xffe9b0, 255, 1.45);
         let tracks = self.audio.track_names();
         if tracks.is_empty() {
@@ -1317,7 +1429,7 @@ impl Running {
     }
 
     fn draw_replay_menu(&mut self) {
-        self.draw_menu_theme();
+        self.draw_menu_backdrop();
         self.push_centered(62.0, "REPLAY", 0xffe9b0, 255, 1.45);
         if self.replays.is_empty() {
             self.push_centered(220.0, "No replays available", 0xb0b0c0, 220, 1.05);
@@ -1354,7 +1466,7 @@ impl Running {
     }
 
     fn draw_help_menu(&mut self) {
-        self.draw_menu_theme();
+        self.draw_menu_backdrop();
         self.push_centered(64.0, "HELP", 0xffe9b0, 255, 1.5);
         let lines = [
             "Move Aya: Arrow keys / WASD",
@@ -1465,6 +1577,7 @@ impl Running {
                 .copied();
             let Some(frame) = frame else {
                 self.replay_playback = None;
+                self.setup_submenu_title_anm();
                 self.screen = Screen::Replay;
                 self.refresh_replays();
                 return;
@@ -1496,6 +1609,10 @@ impl Running {
 
     fn step_frame(&mut self) {
         self.poll_input();
+        if !matches!(self.screen, Screen::Playing | Screen::Paused) {
+            self.world.anm.update_primary();
+            self.world.anm.update_secondary();
+        }
         match self.screen {
             Screen::Title => self.step_title(),
             Screen::SceneSelect => self.step_scene_select(),

@@ -180,9 +180,11 @@ Implemented in Rust:
   (BGM/SFX volume), help, pause menu and result screen, with score, Best Shot,
   replay and configuration persistence.
 
-The original ANM-art front-end layouts (animated title and scene-select
-screens, graphical submenu pages and result screen) remain the next
-translation milestone. The current build uses a functional Rust menu shell
+The title screen uses the original `title.anm` artwork, menu-row scripts and
+`title_v.anm` version badge, with submenu backdrops drawn from the same
+resources. The remaining original front-end pieces (animated scene-select
+mission cards/portraits, graphical options/music-room/help pages and the
+pause/result ANM layouts) are still represented by functional Rust menus
 over the original scene catalog, save files, replay files and config fields;
 setting `TH095_GROUP` and `TH095_SCENE` still launches a scene directly.
 
