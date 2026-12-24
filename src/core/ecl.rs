@@ -1588,7 +1588,7 @@ impl<'a> EclRunner<'a> {
             *transition_frames -= 1;
             if *transition_frames == 60 {
                 self.world.task.photo_transition_active = false;
-                self.world.spell_background_interrupt(3, false);
+                self.world.spell_background_interrupt(3, true);
                 self.world.play_sound(0x0f, 0);
             }
         }
@@ -1598,7 +1598,7 @@ impl<'a> EclRunner<'a> {
             && self.world.camera_count_photo_targets() != 0
         {
             self.world.task.photo_transition_active = true;
-            self.world.spell_background_interrupt(2, false);
+            self.world.spell_background_interrupt(2, true);
             self.world.play_sound(0x26, 0);
             set_anm_game_speed(1.0);
             self.ctx.script_state.extra_int_variables[2] = 120;

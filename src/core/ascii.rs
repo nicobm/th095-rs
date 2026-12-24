@@ -180,6 +180,7 @@ impl AsciiManager {
             vm.position = string.position;
             vm.scale_x = string.scale_x;
             vm.scale_y = string.scale_y;
+            vm.set_render_mode(if gui_mode && string.scale_x != 1.0 { 2 } else { 0 });
             vm.flags |= 8;
             let small = !gui_mode && string.small_font;
             let (space_width, line_height) = if small {
