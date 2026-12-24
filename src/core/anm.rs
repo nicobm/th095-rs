@@ -2264,6 +2264,7 @@ impl AnmManager {
             return;
         };
         let file_index = loaded.file_index as i16;
+        vm.initialize();
         vm.position_offset = Float3::ZERO;
         vm.position = Float3::ZERO;
         vm.flags |= 0x40000000;

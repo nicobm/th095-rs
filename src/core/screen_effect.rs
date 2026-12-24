@@ -46,21 +46,19 @@ fn horizontal_shake_offset(rng: &mut Rng, amount: f32) -> f32 {
 impl ScreenEffect {
     pub fn new(
         effect_type: ScreenEffectType,
-        duration: i32,
-        p0: i32,
-        p1: i32,
-        p2: i32,
-        p3: i32,
+        duration_frames: i32,
+        primary_parameter: i32,
+        secondary_parameter: i32,
+        tertiary_parameter: i32,
         draw_priority: i32,
     ) -> Self {
-        let _ = p3;
         Self {
             effect_type,
             overlay_alpha: 0,
-            p0: duration,
-            p1: p0,
-            p2: p1,
-            p3: p2,
+            p0: duration_frames,
+            p1: primary_parameter,
+            p2: secondary_parameter,
+            p3: tertiary_parameter,
             fade_release_requested: false,
             timer: Timer::new(),
             draw_priority,
@@ -73,14 +71,20 @@ impl ScreenEffect {
     /// union member depending on kind).
     pub fn register(
         effect_type: ScreenEffectType,
-        duration: i32,
-        p0: i32,
-        p1: i32,
-        p2: i32,
-        p3: i32,
+        duration_frames: i32,
+        primary_parameter: i32,
+        secondary_parameter: i32,
+        tertiary_parameter: i32,
         draw_priority: i32,
     ) -> Self {
-        let mut e = Self::new(effect_type, duration, p0, p1, p2, p3, draw_priority);
+        let mut e = Self::new(
+            effect_type,
+            duration_frames,
+            primary_parameter,
+            secondary_parameter,
+            tertiary_parameter,
+            draw_priority,
+        );
         e.timer.initialize();
         e
     }
@@ -304,7 +308,7 @@ mod tests {
 
     #[test]
     fn fade_out_advances_and_completes() {
-        let mut e = ScreenEffect::register(ScreenEffectType::FullFadeOut, 10, 0, 0, 0, 0, 0);
+        let mut e = ScreenEffect::register(ScreenEffectType::FullFadeOut, 10, 0, 0, 0, 0);
         let mut rng = Rng::seeded(1);
         let task = PhotoTask::new();
         let mut shake = (0.0, 0.0);
@@ -319,7 +323,7 @@ mod tests {
 
     #[test]
     fn hold_fades_out_after_release() {
-        let mut e = ScreenEffect::register(ScreenEffectType::FullFadeHold, 10, 0, 0, 0, 0, 0);
+        let mut e = ScreenEffect::register(ScreenEffectType::FullFadeHold, 10, 0, 0, 0, 0);
         let mut rng = Rng::seeded(1);
         let task = PhotoTask::new();
         let mut shake = (0.0, 0.0);

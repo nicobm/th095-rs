@@ -1352,17 +1352,25 @@ impl<'a> EclRunner<'a> {
                         );
                         vm.rotation.z = original_rotation;
                         vm.pending_interrupt = PHOTO_BULLET_ANM_INTERRUPT_ACTIVATE;
-                        vm.primary_alpha_interpolation.timer = Timer::new();
+                        self.world.anm.execute_standalone_vm(&mut vm);
+                        // FinalizeExtendedBulletAfterExecute: fade from full
+                        // alpha to the dimmed captured-bullet alpha over 1 frame.
+                        let mut timer = Timer::new();
+                        timer.initialize();
+                        vm.primary_alpha_interpolation.timer = timer;
                         vm.primary_alpha_interpolation.duration = 1;
+                        vm.primary_alpha_interpolation.mode = 0;
+                        vm.primary_alpha_interpolation.initial_tangent = 0;
+                        vm.primary_alpha_interpolation.final_tangent = 0;
                         vm.primary_alpha_interpolation.initial = 0xff;
                         vm.primary_alpha_interpolation.final_value = 0x40;
-                        bullet.vm = vm;
                         let spd = if speed > PHOTO_BULLET_KEEP_SPEED {
                             speed
                         } else {
                             bullet.speed
                         };
                         bullet.velocity.from_angle_magnitude(angle + bullet.angle, spd);
+                        bullet.vm = vm;
                         bullet.collidable = false;
                         bullet.capture_disabled = true;
                     }
@@ -1379,8 +1387,13 @@ impl<'a> EclRunner<'a> {
                     {
                         continue;
                     }
-                    bullet.vm.primary_alpha_interpolation.timer = Timer::new();
+                    let mut timer = Timer::new();
+                    timer.initialize();
+                    bullet.vm.primary_alpha_interpolation.timer = timer;
                     bullet.vm.primary_alpha_interpolation.duration = 30;
+                    bullet.vm.primary_alpha_interpolation.mode = 0;
+                    bullet.vm.primary_alpha_interpolation.initial_tangent = 0;
+                    bullet.vm.primary_alpha_interpolation.final_tangent = 0;
                     bullet.vm.primary_alpha_interpolation.initial = 0x40;
                     bullet.vm.primary_alpha_interpolation.final_value = 0xff;
                 }
@@ -1441,7 +1454,6 @@ impl<'a> EclRunner<'a> {
                     ints[1],
                     ints[2],
                     ints[3],
-                    0,
                     0,
                 ));
             }

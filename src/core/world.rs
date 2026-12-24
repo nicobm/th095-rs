@@ -1363,15 +1363,111 @@ impl PhotoWorld {
         let charge = self.player.camera.charge;
         if charge >= PHOTO_SLOWMO_CHARGE {
             set_anm_game_speed(PHOTO_SLOWMO_MIN_SPEED);
-            self.background.photo_color = PHOTO_SLOWMO_MIX_COLOR | 0xff00_0000;
+            self.background.photo_color = PHOTO_SLOWMO_MIX_COLOR;
         } else {
             let slow_rate = (PHOTO_SLOWMO_CHARGE - charge) / PHOTO_SLOWMO_CHARGE;
             set_anm_game_speed(slow_rate * (1.0 - PHOTO_SLOWMO_MIN_SPEED) + PHOTO_SLOWMO_MIN_SPEED);
             let tint = ((PHOTO_SLOWMO_TINT_RANGE * slow_rate) as u8).wrapping_add(PHOTO_SLOWMO_TINT_BASE);
             self.background.photo_color =
-                0xff00_0000 | (u32::from(tint) << 16) | (u32::from(tint) << 8) | u32::from(tint);
+                0x6000_0000 | (u32::from(tint) << 16) | (u32::from(tint) << 8) | u32::from(tint);
         }
         let _ = photo_anm;
+    }
+
+
+    /// Charge UI and capture-request half of `UpdatePhotoCamera` after
+    /// `UpdateCharge`; shared with the recovering-mode `goto updateCharge`.
+    fn camera_tracking_charge_tail(
+        &mut self,
+        input: &crate::core::input::InputBinding,
+        photo_anm: LoadedId,
+    ) -> bool {
+        // Charge state UI.
+        if self.player.camera.camera_age_timer.current >= PHOTO_CAMERA_READY_FRAMES {
+            if self.player.camera.charge >= 1.0 {
+                if i32::from(self.player.camera.charge_ui_state) != PHOTO_CAMERA_CHARGE_UI_FULL {
+                    if !self.task.photo_sound_suppressed {
+                        self.play_sound(0x2b, 0);
+                    }
+                    if self.player.camera.vm_ids[10] != 0 {
+                        let id = self.player.camera.vm_ids[10];
+                        self.anm.mark_for_deletion(id);
+                        self.player.camera.vm_ids[10] = 0;
+                    }
+                    if self.player.camera.vm_ids[9] == 0 {
+                        let id = self.anm.create_vm_variant0(photo_anm, 0x1f, 0);
+                        self.player.camera.vm_ids[9] = id;
+                    }
+                    for i in 0..=1 {
+                        let id = self.player.camera.vm_ids[i];
+                        self.anm.set_pending_interrupt(id, 2);
+                    }
+                    self.player.camera.charge_ui_state = PHOTO_CAMERA_CHARGE_UI_FULL as u8;
+                    for vm in self.player.camera.viewfinder_vms.iter_mut() {
+                        vm.pending_interrupt = 2;
+                    }
+                }
+                self.player.camera.viewfinder_size = Float3::new(
+                    PHOTO_VIEWFINDER_FULL_WIDTH,
+                    PHOTO_VIEWFINDER_FULL_HEIGHT,
+                    0.0,
+                );
+                let mut c = 0.0f32;
+                let mut b = 0.0f32;
+                let has = self.camera_count_targets(&mut c, &mut b) != 0;
+                let frame = self.player.camera.vm_ids[0];
+                if has {
+                    self.set_photo_vm_color(frame, 0xff, 0x20, 0x20);
+                } else {
+                    self.set_photo_vm_color(frame, 0xff, 0xff, 0xff);
+                }
+            } else if i32::from(self.player.camera.charge_ui_state)
+                != PHOTO_CAMERA_CHARGE_UI_BELOW_FULL
+            {
+                if self.player.camera.vm_ids[9] != 0 {
+                    let id = self.player.camera.vm_ids[9];
+                    self.anm.mark_for_deletion(id);
+                    self.player.camera.vm_ids[9] = 0;
+                }
+                if self.player.camera.vm_ids[10] == 0 {
+                    let id = self.anm.create_vm_variant0(photo_anm, 0x20, 0);
+                    self.player.camera.vm_ids[10] = id;
+                }
+                for i in 0..=1 {
+                    let id = self.player.camera.vm_ids[i];
+                    self.anm.set_pending_interrupt(id, 3);
+                }
+                self.player.camera.charge_ui_state = PHOTO_CAMERA_CHARGE_UI_BELOW_FULL as u8;
+                for vm in self.player.camera.viewfinder_vms.iter_mut() {
+                    vm.pending_interrupt = 3;
+                }
+                let frame = self.player.camera.vm_ids[0];
+                self.set_photo_vm_color(frame, 0xff, 0xff, 0xff);
+            }
+        }
+        let cur = input.current;
+        if input.pressed & crate::core::input::PHOTO != 0 {
+            self.player.camera.capture_requested = 1;
+        } else if cur & crate::core::input::PHOTO == 0 {
+            self.player.camera.capture_requested = 0;
+        } else if cur & (crate::core::input::PHOTO | crate::core::input::AIM)
+            == (crate::core::input::PHOTO | crate::core::input::AIM)
+        {
+            self.player.camera.capture_requested = 1;
+        }
+        if !self.player.camera.focused
+            && self.player.camera.charge >= 1.0
+            && input.current & crate::core::input::PHOTO != 0
+            && input.current & crate::core::input::AIM == 0
+            && self.player.camera.capture_requested != 0
+            && (self.player.camera.aim_released_frames > PHOTO_AIM_RELEASE_FRAMES
+                || input.pressed & crate::core::input::PHOTO != 0)
+        {
+            self.camera_begin_capture();
+            self.player.camera.target_frame_active = true;
+            return true;
+        }
+        false
     }
 
     fn update_photo_camera(&mut self, input: &crate::core::input::InputBinding) {
@@ -1489,89 +1585,7 @@ impl PhotoWorld {
                     v.y = v.y.clamp(PHOTO_VIEWFINDER_MIN_Y, crate::core::player::PHOTO_VIEWFINDER_MAX_Y);
                 }
                 self.camera_update_charge(input);
-                // Charge state UI.
-                if self.player.camera.camera_age_timer.current >= PHOTO_CAMERA_READY_FRAMES {
-                    if self.player.camera.charge >= 1.0 {
-                        if i32::from(self.player.camera.charge_ui_state) != PHOTO_CAMERA_CHARGE_UI_FULL {
-                            if !self.task.photo_sound_suppressed {
-                                self.play_sound(0x2b, 0);
-                            }
-                            if self.player.camera.vm_ids[10] != 0 {
-                                let id = self.player.camera.vm_ids[10];
-                                self.anm.mark_for_deletion(id);
-                                self.player.camera.vm_ids[10] = 0;
-                            }
-                            if self.player.camera.vm_ids[9] == 0 {
-                                let id = self.anm.create_vm_variant0(photo_anm, 0x1f, 0);
-                                self.player.camera.vm_ids[9] = id;
-                            }
-                            for i in 0..=1 {
-                                let id = self.player.camera.vm_ids[i];
-                                self.anm.set_pending_interrupt(id, 2);
-                            }
-                            self.player.camera.charge_ui_state = PHOTO_CAMERA_CHARGE_UI_FULL as u8;
-                            for vm in self.player.camera.viewfinder_vms.iter_mut() {
-                                vm.pending_interrupt = 2;
-                            }
-                        }
-                        self.player.camera.viewfinder_size = Float3::new(
-                            PHOTO_VIEWFINDER_FULL_WIDTH,
-                            PHOTO_VIEWFINDER_FULL_HEIGHT,
-                            0.0,
-                        );
-                        let mut c = 0.0f32;
-                        let mut b = 0.0f32;
-                        let has = self.camera_count_targets(&mut c, &mut b) != 0;
-                        let frame = self.player.camera.vm_ids[0];
-                        if has {
-                            self.set_photo_vm_color(frame, 0xff, 0x20, 0x20);
-                        } else {
-                            self.set_photo_vm_color(frame, 0xff, 0xff, 0xff);
-                        }
-                    } else if i32::from(self.player.camera.charge_ui_state)
-                        != PHOTO_CAMERA_CHARGE_UI_BELOW_FULL
-                    {
-                        if self.player.camera.vm_ids[9] != 0 {
-                            let id = self.player.camera.vm_ids[9];
-                            self.anm.mark_for_deletion(id);
-                            self.player.camera.vm_ids[9] = 0;
-                        }
-                        if self.player.camera.vm_ids[10] == 0 {
-                            let id = self.anm.create_vm_variant0(photo_anm, 0x20, 0);
-                            self.player.camera.vm_ids[10] = id;
-                        }
-                        for i in 0..=1 {
-                            let id = self.player.camera.vm_ids[i];
-                            self.anm.set_pending_interrupt(id, 3);
-                        }
-                        self.player.camera.charge_ui_state = PHOTO_CAMERA_CHARGE_UI_BELOW_FULL as u8;
-                        for vm in self.player.camera.viewfinder_vms.iter_mut() {
-                            vm.pending_interrupt = 3;
-                        }
-                        let frame = self.player.camera.vm_ids[0];
-                        self.set_photo_vm_color(frame, 0xff, 0xff, 0xff);
-                    }
-                }
-                let cur = input.current;
-                if input.pressed & crate::core::input::PHOTO != 0 {
-                    self.player.camera.capture_requested = 1;
-                } else if cur & crate::core::input::PHOTO == 0 {
-                    self.player.camera.capture_requested = 0;
-                } else if cur & (crate::core::input::PHOTO | crate::core::input::AIM)
-                    == (crate::core::input::PHOTO | crate::core::input::AIM)
-                {
-                    self.player.camera.capture_requested = 1;
-                }
-                if !self.player.camera.focused
-                    && self.player.camera.charge >= 1.0
-                    && input.current & crate::core::input::PHOTO != 0
-                    && input.current & crate::core::input::AIM == 0
-                    && self.player.camera.capture_requested != 0
-                    && (self.player.camera.aim_released_frames > PHOTO_AIM_RELEASE_FRAMES
-                        || input.pressed & crate::core::input::PHOTO != 0)
-                {
-                    self.camera_begin_capture();
-                    self.player.camera.target_frame_active = true;
+                if self.camera_tracking_charge_tail(input, photo_anm) {
                     run_active = true;
                 }
             }
@@ -1636,6 +1650,9 @@ impl PhotoWorld {
                     self.player.camera.mode = PHOTO_CAMERA_TRACKING;
                 }
                 self.camera_update_charge(input);
+                if self.camera_tracking_charge_tail(input, photo_anm) {
+                    run_active = true;
+                }
             }
             _ => {
                 self.player.camera.charge = 0.0;
@@ -1680,7 +1697,6 @@ impl PhotoWorld {
             vm.position_offset = screen;
         }
         let charge_display = (self.player.camera.charge * 100.0) as i32;
-        let glyph_scripts = [0x0f, 0x0f, 0x0f, 0x19];
         let glyph_values = [
             if charge_display / 100 != 0 {
                 Some(charge_display / 100)
@@ -1693,22 +1709,22 @@ impl PhotoWorld {
                 None
             },
             Some(charge_display % 10),
-            Some(0),
         ];
         let PhotoWorld { player, anm, .. } = self;
-        for i in 0..4 {
-            if let Some(digit) = glyph_values[i] {
-                let sprite = if i == 3 {
-                    glyph_scripts[3]
-                } else {
-                    0x0f + digit
-                };
-                let _ = anm.set_sprite(&mut player.camera.viewfinder_vms[i], sprite);
+        for (i, digit) in glyph_values.into_iter().enumerate() {
+            if let Some(digit) = digit {
+                let _ = anm.set_sprite(
+                    &mut player.camera.viewfinder_vms[i],
+                    crate::core::player::PHOTO_ANM_SPRITE_DIGIT_ZERO + digit,
+                );
                 player.camera.viewfinder_vms[i].set_flag(F_DRAW_ENABLED, true);
             } else {
                 player.camera.viewfinder_vms[i].set_flag(F_DRAW_ENABLED, false);
             }
         }
+        // The suffix glyph is drawn without re-setting its sprite.
+        player.camera.viewfinder_vms[crate::core::player::PHOTO_CAMERA_GLYPH_SUFFIX]
+            .set_flag(F_DRAW_ENABLED, true);
         for vm in &mut player.camera.viewfinder_vms {
             anm.execute_standalone_vm(vm);
         }

@@ -441,19 +441,21 @@ impl PhotoCameraState {
         let aim_pressed = current & AIM != 0;
         let photo_pressed = current & PHOTO != 0;
         if !self.focused {
-            if self.charge < 1.0 && photo_pressed && aim_pressed {
-                self.focus_charge_frames += 1;
-                if self.focus_charge_frames >= PHOTO_FOCUS_DELAY_FRAMES {
-                    self.focused = true;
-                    if !task.photo_sound_suppressed {
-                        sound.queue_effect(0x2a, 0); // SOUND_FOCUS_CHARGE
+            if self.charge < 1.0 {
+                if photo_pressed && aim_pressed {
+                    self.focus_charge_frames += 1;
+                    if self.focus_charge_frames >= PHOTO_FOCUS_DELAY_FRAMES {
+                        self.focused = true;
+                        if !task.photo_sound_suppressed {
+                            sound.queue_effect(0x2a, 0); // SOUND_FOCUS_CHARGE
+                        }
+                        self.charge_timer.initialize();
+                        self.focus_charge();
+                        return;
                     }
-                    self.charge_timer.initialize();
-                    self.focus_charge();
-                    return;
+                } else {
+                    self.focus_charge_frames = 0;
                 }
-            } else if !(photo_pressed && aim_pressed) {
-                self.focus_charge_frames = 0;
             }
             if !aim_pressed {
                 self.aim_released_frames += 1;

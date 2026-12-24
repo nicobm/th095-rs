@@ -607,7 +607,6 @@ impl PhotoStage {
                             PHOTO_SHUTTER_FLASH_COLOR as i32,
                             0,
                             0,
-                            0,
                         ));
                         let slot = self.capture.slot;
                         let sd = self.slots[slot].score_breakdown;

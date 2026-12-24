@@ -1111,13 +1111,12 @@ impl PhotoBulletManager {
                         }
                     }
                 }
-                if bullet.state == PHOTO_BULLET_STATE_DESPAWN_TRANSITION {
+                if bullet.state == PHOTO_BULLET_STATE_DESPAWN_TRANSITION && !collision_hit {
                     let speed = anm_game_speed();
                     bullet.position.x += bullet.velocity.x * speed / 2.0;
                     bullet.position.y += bullet.velocity.y * speed / 2.0;
                     bullet.position.z += bullet.velocity.z * speed / 2.0;
                 }
-                let _ = collision_hit;
             }
             for child in pending_children {
                 self.spawn_bullet_pattern(&child, anm, sound, player, task);
