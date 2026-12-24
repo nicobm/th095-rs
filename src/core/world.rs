@@ -273,16 +273,12 @@ impl PhotoWorld {
         self.anm.create_vm_at_world(bullet_anm, 0x125, pos, 0)
     }
 
-    /// Reduced form of `PhotoCameraState::CountPhotoTargets` used by the ECL
-    /// transition callback: returns the number of capturable targets inside
-    /// the viewfinder rectangle.
-    pub fn camera_count_photo_targets(&mut self) -> i32 {
-        let pos = self.player.camera.viewfinder_position;
-        let size = self.player.camera.viewfinder_size;
-        let mut item_spawns = Vec::new();
-        let enemy_count = self.enemies.count_photo_targets(pos, size, &mut item_spawns);
-        let effect_count = self.effects.count_photo_targets(pos, size, 1).count;
-        enemy_count + effect_count
+    /// `PhotoCameraState::CountPhotoTargets(NULL, NULL)`: count boss/stage
+    /// photo targets whose markers intersect the viewfinder.
+    pub fn camera_count_photo_targets(&self) -> i32 {
+        let mut closest = 0.0f32;
+        let mut boss_rate = 0.0f32;
+        self.camera_count_targets(&mut closest, &mut boss_rate)
     }
 
     pub fn deactivate_enemy_slot(&mut self, slot: usize) {
@@ -342,14 +338,8 @@ impl PhotoWorld {
             } else {
                 None
             };
-            if let Some(off) = off
-                && let Some(enemy) = self.enemies.enemy_pool.get_mut(slot)
-            {
-                enemy.main_ecl_context = EnemyEclContext::default();
-                enemy.main_ecl_context.current_instr = Some(off);
-                enemy.main_ecl_context.time.initialize();
-                enemy.main_ecl_context.secondary_time.initialize();
-                enemy.main_ecl_context.sub_id = sub;
+            if let Some(enemy) = self.enemies.enemy_pool.get_mut(slot) {
+                enemy.main_ecl_context.initialize_subroutine(sub, off);
             }
         }
     }
@@ -373,14 +363,8 @@ impl PhotoWorld {
             } else {
                 None
             };
-            if let Some(off) = off
-                && let Some(enemy) = self.enemies.enemy_pool.get_mut(slot)
-            {
-                enemy.main_ecl_context = EnemyEclContext::default();
-                enemy.main_ecl_context.current_instr = Some(off);
-                enemy.main_ecl_context.time.initialize();
-                enemy.main_ecl_context.secondary_time.initialize();
-                enemy.main_ecl_context.sub_id = sub;
+            if let Some(enemy) = self.enemies.enemy_pool.get_mut(slot) {
+                enemy.main_ecl_context.initialize_subroutine(sub, off);
             }
         }
     }
@@ -418,10 +402,7 @@ impl PhotoWorld {
         let Some(off) = ecl_file.and_then(|f| f.subroutine_offset(sub)) else {
             return;
         };
-        ctx.current_instr = Some(off);
-        ctx.time.initialize();
-        ctx.secondary_time.initialize();
-        ctx.sub_id = sub;
+        ctx.initialize_subroutine(sub, Some(off));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1206,18 +1187,21 @@ impl PhotoWorld {
             } = self;
             bullets.capture_photo_targets(vp, vs, sound, &task)
         };
-        let mut closest = 999.0f32 * 999.0f32;
-        let mut boss_rate = 0.0f32;
-        let stage_targets = self.camera_count_targets(&mut closest, &mut boss_rate);
-        let runtime_result = {
-            let pos = self.player.player_position;
-            self.effects.count_photo_targets(pos, Float3::new(30.0, 30.0, 0.0), 1)
+        let enemy_targets = {
+            let mut item_spawns = Vec::new();
+            let count = self.enemies.count_photo_targets(vp, vs, &mut item_spawns);
+            let PhotoWorld { items, anm, .. } = self;
+            for (pos, color) in item_spawns {
+                let _ = items.spawn(pos, color, anm);
+            }
+            count
         };
+        let effect_targets = self.effects.count_photo_targets(vp, vs, 1).count;
         let score_data = self.calculate_photo_score(
             &captured,
             nearby,
-            runtime_result.count,
-            stage_targets,
+            enemy_targets,
+            effect_targets,
         );
         let scoring = self.player.camera.scoring_target_photographed;
         let slot = if scoring {

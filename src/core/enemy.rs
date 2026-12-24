@@ -137,6 +137,25 @@ impl Default for EnemyEclContext {
     }
 }
 
+impl EnemyEclContext {
+    /// `PhotoEclManager::InitializeContext` (0x0040D?): restart a subroutine
+    /// without clearing persistent script variables or interpolation slots.
+    pub fn initialize_subroutine(&mut self, subroutine: i16, offset: Option<usize>) {
+        if subroutine < 0 {
+            return;
+        }
+        let Some(offset) = offset else {
+            return;
+        };
+        self.current_instr = Some(offset);
+        self.time = Timer::new();
+        self.time.initialize();
+        self.secondary_time = Timer::new();
+        self.secondary_time.initialize();
+        self.sub_id = subroutine;
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct EnemyChildEclBlock {
     pub sub_id: i32,
@@ -682,6 +701,10 @@ impl Default for PhotoEnemyManager {
 
 impl PhotoEnemyManager {
     pub fn new() -> Self {
+        let mut pool = vec![PhotoEnemy::default(); PHOTO_ENEMY_POOL_CAPACITY];
+        for enemy in &mut pool {
+            enemy.control.active = false;
+        }
         Self {
             spawn_template: PhotoEnemy::default(),
             timelines: vec![PhotoEnemyTimeline::default(); PHOTO_ENEMY_TIMELINE_COUNT],
@@ -691,7 +714,7 @@ impl PhotoEnemyManager {
             enemy_anm: None,
             alternate_enemy_anm: None,
             ecl_file: None,
-            enemy_pool: vec![PhotoEnemy::default(); PHOTO_ENEMY_POOL_CAPACITY],
+            enemy_pool: pool,
             call_parameters: EclCallParameters::default(),
             active_enemy_count: 0,
         }
@@ -739,16 +762,9 @@ impl PhotoEnemyManager {
         for idx in self.photo_targets.iter().flatten().copied() {
             {
                 let enemy = &mut self.enemy_pool[idx];
-                if enemy.ecl_subroutine_ids[PHOTO_ENEMY_SUBROUTINE_TIMEOUT] >= 0 {
-                    let sub = enemy.ecl_subroutine_ids[PHOTO_ENEMY_SUBROUTINE_TIMEOUT];
-                    if let Some(off) = ecl_file.subroutine_offset(sub) {
-                        enemy.main_ecl_context.current_instr = Some(off);
-                        enemy.main_ecl_context.time = Timer::new();
-                        enemy.main_ecl_context.time.initialize();
-                        enemy.main_ecl_context.secondary_time = Timer::new();
-                        enemy.main_ecl_context.sub_id = sub;
-                    }
-                }
+                let sub = enemy.ecl_subroutine_ids[PHOTO_ENEMY_SUBROUTINE_TIMEOUT];
+                let off = ecl_file.subroutine_offset(sub);
+                enemy.main_ecl_context.initialize_subroutine(sub, off);
             }
         }
     }
@@ -759,31 +775,28 @@ impl PhotoEnemyManager {
             {
                 let enemy = &mut self.enemy_pool[idx];
                 let sub = enemy.ecl_subroutine_ids[PHOTO_ENEMY_SUBROUTINE_PHOTO_LIMIT];
-                if sub >= 0
-                    && let Some(off) = ecl_file.subroutine_offset(sub)
-                {
-                    enemy.main_ecl_context.current_instr = Some(off);
-                    enemy.main_ecl_context.time = Timer::new();
-                    enemy.main_ecl_context.time.initialize();
-                    enemy.main_ecl_context.secondary_time = Timer::new();
-                    enemy.main_ecl_context.sub_id = sub;
-                }
+                let off = ecl_file.subroutine_offset(sub);
+                enemy.main_ecl_context.initialize_subroutine(sub, off);
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// `PhotoEnemyManager::CountPhotoTargets` (0x4168D0): find regular
+    /// non-boss enemies inside the viewfinder, start or defer their capture
+    /// ECL and queue the five charge items dropped at each position.
     pub fn count_photo_targets(
-        &self,
+        &mut self,
         position: Float3,
         size: Float3,
-        item_spawns: &mut Vec<(usize, Float3, u32)>,
+        item_spawns: &mut Vec<(Float3, u32)>,
     ) -> i32 {
         let half = size.scale(0.5);
         let capture_min = position.sub(half);
         let capture_max = position.add(half);
         let mut count = 0;
-        for (idx, enemy) in self.enemy_pool.iter().enumerate() {
+        let ecl_file = self.ecl_file.as_ref();
+        for enemy in &mut self.enemy_pool {
             if !enemy.control.active
                 || enemy.control.photo_target
                 || enemy.control.lifecycle_state != PHOTO_ENEMY_UPDATE_RUN_LOGIC
@@ -802,11 +815,18 @@ impl PhotoEnemyManager {
             {
                 continue;
             }
-            item_spawns.push((idx, enemy.position, 0xffff_ffff));
-            item_spawns.push((idx, enemy.position, 0xffff_0000));
-            item_spawns.push((idx, enemy.position, 0xff00_ff00));
-            item_spawns.push((idx, enemy.position, 0xff00_00ff));
-            item_spawns.push((idx, enemy.position, 0xff00_ffff));
+            let sub = enemy.photo_capture_ecl_subroutine_id;
+            if sub < 0 {
+                enemy.control.lifecycle_state = PHOTO_ENEMY_UPDATE_ENQUEUE_ONLY;
+            } else {
+                let offset = ecl_file.and_then(|f| f.subroutine_offset(sub));
+                enemy.main_ecl_context.initialize_subroutine(sub, offset);
+            }
+            item_spawns.push((enemy.position, 0xffff_ffff));
+            item_spawns.push((enemy.position, 0xffff_0000));
+            item_spawns.push((enemy.position, 0xff00_ff00));
+            item_spawns.push((enemy.position, 0xff00_00ff));
+            item_spawns.push((enemy.position, 0xff00_ffff));
             count += 1;
         }
         count
@@ -884,5 +904,82 @@ pub fn transform_record(
         payload: crate::core::bullet::TransformPayload::from_f32_f32_i32_i32(f0, f1, i2, i3),
         kind,
         allow_while_active,
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn count_photo_targets_starts_capture_and_drops_color_items() {
+        let mut mgr = PhotoEnemyManager::new();
+        assert!(mgr.enemy_pool.iter().all(|e| !e.control.active));
+        {
+            let enemy = &mut mgr.enemy_pool[0];
+            enemy.control.active = true;
+            enemy.control.photo_target = false;
+            enemy.control.lifecycle_state = PHOTO_ENEMY_UPDATE_RUN_LOGIC;
+            enemy.position = Float3::new(20.0, 30.0, 0.0);
+            enemy.collision_size = Float3::new(24.0, 24.0, 24.0);
+            enemy.photo_capture_ecl_subroutine_id = -1;
+        }
+        // A boss photo target and an out-of-frame enemy are not captured here.
+        {
+            let target = &mut mgr.enemy_pool[1];
+            target.control.active = true;
+            target.control.photo_target = true;
+            target.position = Float3::new(20.0, 30.0, 0.0);
+        }
+        {
+            let far = &mut mgr.enemy_pool[2];
+            far.control.active = true;
+            far.position = Float3::new(200.0, 300.0, 0.0);
+        }
+        let mut spawns = Vec::new();
+        let count = mgr.count_photo_targets(
+            Float3::new(20.0, 30.0, 0.0),
+            Float3::new(64.0, 64.0, 0.0),
+            &mut spawns,
+        );
+        assert_eq!(count, 1);
+        assert_eq!(
+            mgr.enemy_pool[0].control.lifecycle_state,
+            PHOTO_ENEMY_UPDATE_ENQUEUE_ONLY
+        );
+        assert_eq!(
+            mgr.enemy_pool[1].control.lifecycle_state,
+            PHOTO_ENEMY_UPDATE_RUN_LOGIC
+        );
+        assert_eq!(spawns.len(), 5);
+        let colors: Vec<u32> = spawns.iter().map(|(_, c)| *c).collect();
+        assert_eq!(
+            colors,
+            vec![0xffff_ffff, 0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xff00_ffff]
+        );
+        assert!(spawns.iter().all(|(p, _)| *p == Float3::new(20.0, 30.0, 0.0)));
+    }
+
+    #[test]
+    fn initialize_subroutine_preserves_script_state() {
+        let mut ctx = EnemyEclContext::default();
+        ctx.script_state.int_variables[0] = 42;
+        ctx.script_state.extra_float_variables[1] = 3.5;
+        ctx.per_frame_callback = Some(7);
+        ctx.child_context_slot = 3;
+        ctx.initialize_subroutine(5, Some(0x120));
+        assert_eq!(ctx.current_instr, Some(0x120));
+        assert_eq!(ctx.sub_id, 5);
+        assert_eq!(ctx.time.current, 0);
+        assert_eq!(ctx.time.previous, -999_999);
+        assert_eq!(ctx.script_state.int_variables[0], 42);
+        assert_eq!(ctx.script_state.extra_float_variables[1], 3.5);
+        assert_eq!(ctx.per_frame_callback, Some(7));
+        assert_eq!(ctx.child_context_slot, 3);
+        // Negative subroutine ids are ignored just like InitializeContext.
+        ctx.initialize_subroutine(-1, Some(0x200));
+        assert_eq!(ctx.current_instr, Some(0x120));
+        assert_eq!(ctx.sub_id, 5);
     }
 }
