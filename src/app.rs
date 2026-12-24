@@ -10,8 +10,8 @@ use crate::core::background::Background;
 use crate::core::effect::PhotoEffectManager;
 use crate::core::enemy::{PHOTO_ENEMY_POOL_CAPACITY, PhotoEnemy, PhotoEnemyTimeline};
 use crate::core::input::{
-    AIM, ControllerButtonMapping, DOWN, ENTER, InputBinding, KEY_L, KEY_S, LEFT, MENU, PAUSE,
-    PHOTO, RIGHT, SKIP, UP, poll_input_frame, script_keys_mask,
+    AIM, ControllerButtonMapping, DEMO_INTERRUPT, DOWN, ENTER, InputBinding, KEY_L, KEY_S, LEFT,
+    MENU, PAUSE, PHOTO, RIGHT, SKIP, UP, poll_input_frame, script_keys_mask,
 };
 use crate::core::item::PhotoItemManager;
 use crate::core::player::PhotoPlayer;
@@ -320,6 +320,8 @@ impl MissionData {
     }
 }
 
+const TITLE_ATTRACT_IDLE_FRAMES: u32 = 1800;
+const TITLE_ATTRACT_DEMO_COUNT: usize = 3;
 const SCENE_SELECT_FIRST_PAGE_GROUPS: usize = 3;
 const SCENE_SELECT_SECOND_PAGE_GROUPS: usize = 6;
 const SCENE_SELECT_OPEN_FRAMES: u32 = 30;
@@ -468,6 +470,9 @@ struct Running {
     result_next_disabled: bool,
     result_replay_restart: Option<Replay>,
     result_notification_timer: i32,
+    replay_attract: bool,
+    title_idle_frames: u32,
+    title_next_demo: usize,
     music_entries: Vec<MusicRoomEntry>,
     music_description_vms: [u32; 8],
     music_state: u8,
@@ -630,6 +635,9 @@ impl Running {
             result_next_disabled: false,
             result_replay_restart: None,
             result_notification_timer: 0,
+            replay_attract: false,
+            title_idle_frames: 0,
+            title_next_demo: 0,
             music_entries,
             music_description_vms: [0; 8],
             music_state: 0,
@@ -979,6 +987,8 @@ impl Running {
         self.title_version_vm = 0;
         self.create_title_scene_vms();
         self.create_title_menu_vms();
+        self.title_idle_frames = 0;
+        self.replay_attract = false;
         self.options_binding = self.cfg.bindings[0];
     }
 
@@ -1207,6 +1217,7 @@ impl Running {
     }
 
     fn start_scene_index_with_replay(&mut self, scene_index: usize, replay: Option<Replay>) {
+        self.replay_attract = false;
         match self.load_scene(scene_index) {
             Ok(()) => {
                 if let Some(scene) = SCENE_DEFINITIONS.get(scene_index) {
@@ -1699,6 +1710,7 @@ impl Running {
         self.world.last_frame_rgba = None;
         self.replay_recording = None;
         self.replay_playback = None;
+        self.replay_attract = false;
         self.setup_title_anm();
         self.screen = Screen::Title;
         self.menu_selection = 0;
@@ -1734,6 +1746,39 @@ impl Running {
         self.input.pressed & (MENU | AIM) != 0
     }
 
+    fn start_title_attract_demo(&mut self, index: usize) {
+        let path = format!("demo/demo{index}.rpy");
+        let Some(raw) = self.source.read(&path) else {
+            log::warn!("title attract demo missing: {path}");
+            return;
+        };
+        let Some(replay) = Replay::parse(&raw) else {
+            log::warn!("title attract demo invalid: {path}");
+            return;
+        };
+        let scene_index = SCENE_DEFINITIONS
+            .iter()
+            .position(|d| {
+                d.score_entry_index == replay.input.score_entry_index as usize
+                    || (d.group as i8 == replay.input.scene_group
+                        && d.scene as i8 == replay.input.scene_index)
+            })
+            .unwrap_or(0);
+        self.start_scene_index_with_replay(scene_index, Some(replay));
+        if self.screen == Screen::Playing {
+            self.replay_attract = true;
+        }
+    }
+
+    fn exit_replay_playback(&mut self) {
+        if self.replay_attract {
+            self.replay_attract = false;
+            self.return_to_title();
+        } else {
+            self.reenter_replay_browser();
+        }
+    }
+
     fn step_title(&mut self) {
         if self.title_loaded.is_some() {
             if self.screen_timer < TITLE_MENU_OPEN_FRAMES {
@@ -1754,6 +1799,20 @@ impl Running {
         if previous != self.menu_selection {
             self.play_cue(SOUND_MOVE_MENU);
             self.update_title_menu_selection();
+        }
+        if self.title_loaded.is_some() {
+            if self.input.current & DEMO_INTERRUPT != 0 {
+                self.title_idle_frames = 0;
+            } else {
+                self.title_idle_frames = self.title_idle_frames.saturating_add(1);
+                if self.title_idle_frames >= TITLE_ATTRACT_IDLE_FRAMES {
+                    self.title_idle_frames = 0;
+                    let demo = self.title_next_demo;
+                    self.title_next_demo = (self.title_next_demo + 1) % TITLE_ATTRACT_DEMO_COUNT;
+                    self.start_title_attract_demo(demo);
+                    return;
+                }
+            }
         }
         if self.menu_confirm() {
             self.play_cue(SOUND_SELECT);
@@ -3545,7 +3604,7 @@ impl Running {
                 }
                 1 => {
                     self.result_kind = 0;
-                    self.reenter_replay_browser();
+                    self.exit_replay_playback();
                 }
                 _ => {}
             },
@@ -4375,7 +4434,7 @@ impl Running {
                 .copied();
             let Some(frame) = frame else {
                 self.replay_playback = None;
-                self.reenter_replay_browser();
+                self.exit_replay_playback();
                 return;
             };
             self.input.previous = self.input.current;

@@ -102,8 +102,10 @@ leads to Scene Select, **Replay** opens the replay browser for numbered replay
 slots and `th95_udXXXX.rpy` recordings, **Music Room** shows `musiccmt.txt`
 titles/comments and plays the `thbgm.fmt` tracks, **Options** configures
 photo/aim/menu gamepad bindings, window mode and BGM/SFX volume, **Help** opens
-the original `help_XX.anm` pages, and **Quit** exits. Use the arrow keys to
-navigate, `Enter` / `Z` to confirm, and `Esc` / `X` to go back. During gameplay
+the original `help_XX.anm` pages, and **Quit** exits. Leaving the title menu
+idle cycles through the bundled `demo0.rpy`–`demo2.rpy` attract replays. Use
+the arrow keys to navigate, `Enter` / `Z` to confirm, and `Esc` / `X` to go
+back. During gameplay
 `Esc` opens the pause menu (Resume, Retry, Quit to Title); on player death or
 completing the photo quota the result screen shows the original failure/success
 menu (retry, next scene, return to scene select, save replay) with score,
@@ -187,10 +189,11 @@ pages use the original `title.anm` artwork, scripts and `title_v.anm` version
 badge, with the original `mission.msg` mission text, `mission*.anm` cards,
 `fc*.anm` portraits, `bestshot/bs_*.dat` previews, `musiccmt.txt` track
 comments and `help_XX.anm` pages. The pause and result menus use the original
-`pause.anm` capture, title and option scripts. Replay slot selection/name entry
-and the result photo carousel remain simplified (recorded replays are
-auto-saved under `replay/th95_udXXXX.rpy`); setting `TH095_GROUP` and
-`TH095_SCENE` still launches a scene directly.
+`pause.anm` capture, title and option scripts. Title attract playback rotates
+the bundled `demo0.rpy`–`demo2.rpy` replays after idle time. Replay slot
+selection/name entry and the result photo carousel remain simplified (recorded
+replays are auto-saved under `replay/th95_udXXXX.rpy`); setting `TH095_GROUP`
+and `TH095_SCENE` still launches a scene directly.
 
 ## Development
 
