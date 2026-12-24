@@ -840,6 +840,25 @@ impl Running {
         self.world.frame_counter = 0;
         self.world.timestamp = 0;
         self.world.slow_rate = 1.0;
+        // PhotoGameTask::InitializeSubsystems clears the cached record when
+        // the scene's best-shot file is absent.
+        if let Some(dir) = self.save_dir.clone() {
+            let best_path = if scene.group != crate::core::scene::SCENE_EXTRA_GROUP {
+                format!("bestshot/bs_{:02}_{}.dat", scene.group + 1, scene.scene + 1)
+            } else {
+                format!("bestshot/bs_ex_{}.dat", scene.scene + 1)
+            };
+            if !crate::sources::find_file(&dir, &best_path).exists()
+                && let Some(entry) = self
+                    .world
+                    .save_data
+                    .score_entries
+                    .get_mut(scene.score_entry_index as usize)
+            {
+                entry.capture_time = 0;
+                entry.score_breakdown.final_score = 0;
+            }
+        }
         let _ = ascii_loaded;
         if !self.audio.track_names().is_empty() {
             self.audio.play_bgm_name(&self.world.music_path);

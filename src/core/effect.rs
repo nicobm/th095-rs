@@ -340,6 +340,9 @@ impl Laser {
             // followPhotoTarget is handled by caller updating position when
             // needed; here we apply velocity.
             self.position = self.position.add(self.rotating.velocity.scale(anm_game_speed()));
+            // The reference switch falls through GROWING -> ACTIVE and
+            // ACTIVE -> FADING when a phase ends on this frame.
+            let mut run_fading = false;
             match self.state {
                 EFFECT_STATE_STARTUP => {
                     if self.timer.current >= self.rotating.startup_duration {
@@ -352,6 +355,11 @@ impl Laser {
                         self.timer.initialize();
                         self.state = EFFECT_STATE_ACTIVE;
                         self.width = self.rotating.maximum_width;
+                        if self.timer.current >= self.rotating.sustain_duration {
+                            self.timer.initialize();
+                            self.state = EFFECT_STATE_FADING;
+                            run_fading = true;
+                        }
                     } else {
                         self.width = self.timer.current as f32 * self.rotating.maximum_width
                             / self.rotating.growth_duration as f32;
@@ -361,17 +369,23 @@ impl Laser {
                     if self.timer.current >= self.rotating.sustain_duration {
                         self.timer.initialize();
                         self.state = EFFECT_STATE_FADING;
+                        run_fading = true;
                     }
                 }
-                EFFECT_STATE_FADING => {
-                    if self.timer.current >= self.rotating.fade_duration {
-                        return true;
-                    }
-                    self.width = self.rotating.maximum_width
-                        - self.timer.current as f32 * self.rotating.maximum_width
-                            / self.rotating.fade_duration as f32;
-                }
+                EFFECT_STATE_FADING => run_fading = true,
                 _ => {}
+            }
+            if run_fading {
+                if self.timer.current >= self.rotating.fade_duration {
+                    return true;
+                }
+                self.width = if self.rotating.fade_duration > 0 {
+                    self.rotating.maximum_width
+                        - self.timer.current as f32 * self.rotating.maximum_width
+                            / self.rotating.fade_duration as f32
+                } else {
+                    0.0
+                };
             }
             if (self.state == EFFECT_STATE_GROWING || self.state == EFFECT_STATE_ACTIVE)
                 && self.length > PHOTO_LASER_MINIMUM_HIT_LENGTH
@@ -551,10 +565,7 @@ impl Laser {
             if sample.x >= min.x && sample.x <= max.x && sample.y >= min.y && sample.y <= max.y {
                 hits[sample_count] = true;
                 collision_count += 1;
-                let id = Self::spawn_particle(anm, bullet_anm, sample, color_idx);
-                if let Some(vm) = anm.get_vm_mut(id) {
-                    vm.primary_color = crate::core::types::Color::from_argb(PHOTO_EFFECT_COLORS[color_idx.max(0) as usize % 16]);
-                }
+                let _ = Self::spawn_particle(anm, bullet_anm, sample, color_idx);
                 if capture != 0 {
                     item_spawns.push((
                         sample,
@@ -739,7 +750,21 @@ impl PhotoEffectManager {
             self.effects[i].timer.tick();
             i += 1;
         }
-        self.effects.extend(new_effects);
+        self.append_new_effects(new_effects);
+    }
+
+    fn append_new_effects(&mut self, new_effects: Vec<Laser>) {
+        for mut effect in new_effects {
+            if self.effects.len() >= PHOTO_EFFECT_CAPACITY as usize {
+                break;
+            }
+            self.last_issued_id = self.last_issued_id.wrapping_add(1);
+            if self.last_issued_id == 0 {
+                self.last_issued_id = 1;
+            }
+            effect.id = self.last_issued_id;
+            self.effects.push(effect);
+        }
     }
 
     pub fn draw(&self, anm: &mut AnmManager, rec: &mut Recorder) {
@@ -804,7 +829,7 @@ impl PhotoEffectManager {
             }
             i += 1;
         }
-        self.effects.extend(new_effects);
+        self.append_new_effects(new_effects);
         PhotoEffectCollectionResult {
             item_spawns,
             count,
@@ -817,7 +842,6 @@ impl PhotoEffectManager {
                 e.despawn_with_particles(anm, bullet_anm);
             }
         }
-        self.effects.retain(|e| e.state != EFFECT_STATE_RETIRED);
     }
 
     pub fn follow_photo_target(&mut self, target: Option<Float3>) {

@@ -27,7 +27,7 @@ use crate::formats::anm::{
     OP_POSITION, OP_POSITION_TIME, OP_RENDER_LAYER, OP_RENDER_MODE, OP_RENDER_STATE, OP_RETURN,
     OP_ROTATION, OP_ROTATION_TIME, OP_SCALE, OP_SCALE_GROWTH, OP_SCALE_TIME, OP_SPRITE, OP_STATIC,
     OP_STOP, OP_STOP_HIDE, OP_UNIT_SPEED, OP_U_SCROLL, OP_VISIBLE, OP_V_SCROLL, OP_WAIT,
-    OP_Z_WRITE_DISABLE, OP_USE_SECONDARY_COLOR, INTERP_ADD, INTERP_ACCELERATE, INTERP_HERMITE,
+    OP_Z_WRITE_DISABLE, OP_USE_SECONDARY_COLOR,
 };
 use crate::out::drawlist::{Blend, Recorder, TexId, Vertex};
 use crate::core::types::FloatRect;
@@ -124,53 +124,82 @@ pub struct Float3Interpolation {
     pub mode: i32,
 }
 
+fn th095_eased_progress(mode: i32, subframe: f32, duration: i32) -> f32 {
+    let mut interp = subframe / duration as f32;
+    match mode {
+        1 => interp *= interp,
+        2 => interp = interp * interp * interp,
+        3 => {
+            interp *= interp;
+            interp *= interp;
+        }
+        4 => {
+            interp = 1.0 - interp;
+            interp *= interp;
+            interp = 1.0 - interp;
+        }
+        5 => {
+            interp = 1.0 - interp;
+            interp = interp * interp * interp;
+            interp = 1.0 - interp;
+        }
+        6 => {
+            interp = 1.0 - interp;
+            interp *= interp;
+            interp *= interp;
+            interp = 1.0 - interp;
+        }
+        _ => {}
+    }
+    interp
+}
+
 impl Float3Interpolation {
     pub fn reset_timer(&mut self) {
         self.timer.set_current(0);
     }
 
     pub fn evaluate(&mut self) -> Float3 {
-        if self.duration > 0 {
-            self.timer.tick();
-            if self.timer.current >= self.duration {
-                self.timer.set_current(self.duration);
-                self.duration = 0;
-                if self.mode != INTERP_ADD {
-                    return self.final_value;
-                }
-                return self.initial;
-            }
-        }
-        if self.mode == INTERP_ADD {
-            let v = self.initial;
-            self.initial = v.add(self.final_value);
+        if self.duration <= 0 {
             return self.initial;
         }
-        if self.mode == INTERP_ACCELERATE {
-            let v = self.initial;
-            self.initial = v.add(self.final_tangent);
-            self.final_tangent = self.final_tangent.add(self.final_value);
-            return self.initial;
-        }
-        if self.mode == INTERP_HERMITE {
-            let value = self.timer.subframe / self.duration as f32;
-            let twice = value + value;
-            let minus_one = value - 1.0;
-            let initial_weight = (1.0 + twice) * minus_one * minus_one;
-            let final_weight = (3.0 - twice) * value * value;
-            let initial_tangent_weight = (1.0 - value) * (1.0 - value) * value;
-            let final_tangent_weight = minus_one * value * value;
-            return self.initial.scale(initial_weight)
-                .add(self.final_value.scale(final_weight))
-                .add(self.initial_tangent.scale(initial_tangent_weight))
-                .add(self.final_tangent.scale(final_tangent_weight));
-        }
-        let value = fmath::calculate_anm_interpolation(
-            self.mode,
-            self.timer.subframe,
-            self.duration as f32,
-        );
+        self.timer.tick();
+        let value = if self.timer.current >= self.duration {
+            self.timer.set_current(self.duration);
+            self.duration = 0;
+            1.0
+        } else {
+            th095_eased_progress(self.mode, self.timer.subframe, self.duration)
+        };
         self.final_value.sub(self.initial).scale(value).add(self.initial)
+    }
+
+    pub fn evaluate_rotation(&mut self) -> Float3 {
+        if self.duration <= 0 {
+            return self.initial;
+        }
+        self.timer.tick();
+        let value = if self.timer.current >= self.duration {
+            self.timer.set_current(self.duration);
+            self.duration = 0;
+            1.0
+        } else {
+            th095_eased_progress(self.mode, self.timer.subframe, self.duration)
+        };
+        Float3::new(
+            fmath::add_normalize_angle(
+                (self.final_value.x - self.initial.x) * value,
+                self.initial.x,
+            ),
+            fmath::add_normalize_angle(
+                (self.final_value.y - self.initial.y) * value,
+                self.initial.y,
+            ),
+            fmath::add_normalize_angle(
+                (self.final_value.z - self.initial.z) * value,
+                self.initial.z,
+            ),
+        )
     }
 }
 
@@ -187,46 +216,17 @@ pub struct ColorInterpolation {
 
 impl ColorInterpolation {
     pub fn evaluate(&mut self) -> Int3 {
-        if self.duration > 0 {
-            self.timer.tick();
-            if self.timer.current >= self.duration {
-                self.timer.set_current(self.duration);
-                self.duration = 0;
-                if self.mode != INTERP_ADD {
-                    return self.final_value;
-                }
-                return self.initial;
-            }
-        }
-        if self.mode == INTERP_ADD {
-            let v = self.initial;
-            self.initial = v.add(self.final_value);
+        if self.duration <= 0 {
             return self.initial;
         }
-        if self.mode == INTERP_ACCELERATE {
-            let v = self.initial;
-            self.initial = v.add(self.final_tangent);
-            self.final_tangent = self.final_tangent.add(self.final_value);
-            return self.initial;
-        }
-        if self.mode == INTERP_HERMITE {
-            let value = self.timer.subframe / self.duration as f32;
-            let twice = value + value;
-            let initial_weight = (1.0 + twice) * (value - 1.0) * (value - 1.0);
-            let final_weight = (3.0 - twice) * value * value;
-            let initial_tangent_weight = (1.0 - value) * (1.0 - value) * value;
-            let final_tangent_weight = (value - 1.0) * value * value;
-            let a = self.initial.scale(initial_weight);
-            let b = self.final_value.scale(final_weight);
-            let c = self.initial_tangent.scale(initial_tangent_weight);
-            let d = self.final_tangent.scale(final_tangent_weight);
-            return a.add(b).add(c).add(d);
-        }
-        let value = fmath::calculate_anm_interpolation(
-            self.mode,
-            self.timer.subframe,
-            self.duration as f32,
-        );
+        self.timer.tick();
+        let value = if self.timer.current >= self.duration {
+            self.timer.set_current(self.duration);
+            self.duration = 0;
+            1.0
+        } else {
+            th095_eased_progress(self.mode, self.timer.subframe, self.duration)
+        };
         self.final_value.sub(self.initial).scale(value).add(self.initial)
     }
 }
@@ -244,48 +244,18 @@ pub struct AlphaInterpolation {
 
 impl AlphaInterpolation {
     pub fn evaluate(&mut self) -> i32 {
-        if self.duration > 0 {
-            self.timer.tick();
-            if self.timer.current >= self.duration {
-                self.timer.set_current(self.duration);
-                self.duration = 0;
-                return if self.mode == INTERP_ADD {
-                    self.initial
-                } else {
-                    self.final_value
-                };
-            }
-        }
-        if self.mode == INTERP_ADD {
-            self.initial += self.final_value;
+        if self.duration <= 0 {
             return self.initial;
         }
-        if self.mode == INTERP_ACCELERATE {
-            self.initial += self.initial_tangent;
-            self.final_tangent += self.final_value;
-            return self.initial;
-        }
-        if self.mode == INTERP_HERMITE {
-            let value = self.timer.subframe / self.duration as f32;
-            let twice = value + value;
-            let minus_one = value - 1.0;
-            let initial_weight = (1.0 + twice) * minus_one * minus_one;
-            let final_weight = (3.0 - twice) * value * value;
-            let initial_tangent_weight = (1.0 - value) * (1.0 - value) * value;
-            let final_tangent_weight = minus_one * value * value;
-            let mut result = final_weight * self.final_value as f32;
-            result += final_tangent_weight * self.final_tangent as f32;
-            result += initial_tangent_weight * self.initial_tangent as f32;
-            result += initial_weight * self.initial as f32;
-            return result as i32;
-        }
-        let initial = self.initial;
-        let value = fmath::calculate_anm_interpolation(
-            self.mode,
-            self.timer.subframe,
-            self.duration as f32,
-        );
-        ((self.final_value - initial) as f32 * value + initial as f32) as i32
+        self.timer.tick();
+        let value = if self.timer.current >= self.duration {
+            self.timer.set_current(self.duration);
+            self.duration = 0;
+            1.0
+        } else {
+            th095_eased_progress(self.mode, self.timer.subframe, self.duration)
+        };
+        ((self.final_value - self.initial) as f32 * value + self.initial as f32) as i32
     }
 }
 
@@ -302,46 +272,17 @@ pub struct Float2Interpolation {
 
 impl Float2Interpolation {
     pub fn evaluate(&mut self) -> Float2 {
-        if self.duration > 0 {
-            self.timer.tick();
-            if self.timer.current >= self.duration {
-                self.timer.set_current(self.duration);
-                self.duration = 0;
-                if self.mode != INTERP_ADD {
-                    return self.final_value;
-                }
-                return self.initial;
-            }
-        }
-        if self.mode == INTERP_ADD {
-            let v = self.initial;
-            self.initial = v + self.final_value;
+        if self.duration <= 0 {
             return self.initial;
         }
-        if self.mode == INTERP_ACCELERATE {
-            let v = self.initial;
-            self.initial = v + self.initial_tangent;
-            self.final_tangent = self.final_tangent + self.final_value;
-            return self.initial;
-        }
-        if self.mode == INTERP_HERMITE {
-            let value = self.timer.subframe / self.duration as f32;
-            let twice = value + value;
-            let minus_one = value - 1.0;
-            let initial_weight = (1.0 + twice) * minus_one * minus_one;
-            let final_weight = (3.0 - twice) * value * value;
-            let initial_tangent_weight = (1.0 - value) * (1.0 - value) * value;
-            let final_tangent_weight = minus_one * value * value;
-            return self.initial * initial_weight
-                + self.final_value * final_weight
-                + self.initial_tangent * initial_tangent_weight
-                + self.final_tangent * final_tangent_weight;
-        }
-        let value = fmath::calculate_anm_interpolation(
-            self.mode,
-            self.timer.subframe,
-            self.duration as f32,
-        );
+        self.timer.tick();
+        let value = if self.timer.current >= self.duration {
+            self.timer.set_current(self.duration);
+            self.duration = 0;
+            1.0
+        } else {
+            th095_eased_progress(self.mode, self.timer.subframe, self.duration)
+        };
         (self.final_value - self.initial) * value + self.initial
     }
 }
@@ -567,6 +508,7 @@ pub struct AnmVm {
     pub uv_scroll_x: f32,
     pub uv_scroll_y: f32,
     pub script_timer: Timer,
+    pub wait_timer: Timer,
     pub position_interpolation: Float3Interpolation,
     pub primary_color_interpolation: ColorInterpolation,
     pub primary_alpha_interpolation: AlphaInterpolation,
@@ -636,6 +578,7 @@ impl Default for AnmVm {
             uv_scroll_x: 0.0,
             uv_scroll_y: 0.0,
             script_timer: Timer::new(),
+            wait_timer: Timer::new(),
             position_interpolation: Float3Interpolation::default(),
             primary_color_interpolation: ColorInterpolation::default(),
             primary_alpha_interpolation: AlphaInterpolation::default(),
@@ -2565,9 +2508,7 @@ impl AnmManager {
             let mut advanced_by_jump_continue = false;
             match ins.opcode {
                 OP_END | OP_DELETE => {
-                    if ins.opcode == OP_DELETE {
-                        vm.set_flag(F_VISIBLE, false);
-                    }
+                    vm.set_flag(F_VISIBLE, false);
                     vm.current_instruction = None;
                     finished = true;
                 }
@@ -2694,7 +2635,17 @@ impl AnmManager {
                 OP_NOP | OP_INTERRUPT_LABEL => {}
                 OP_WAIT => {
                     let v = self.read_int_var(vm, ins, &script, 0);
-                    vm.script_timer.decrement(v);
+                    if vm.wait_timer.current == 0 {
+                        vm.wait_timer.set_current(v);
+                    } else {
+                        vm.wait_timer.decrement(1);
+                    }
+                    if vm.wait_timer.current <= 0 {
+                        vm.wait_timer.set_current(0);
+                    } else {
+                        vm.script_timer.decrement(1);
+                        stop_early = true;
+                    }
                 }
                 OP_STOP_HIDE | OP_STOP => {
                     if ins.opcode == OP_STOP_HIDE {
@@ -2755,7 +2706,7 @@ impl AnmManager {
                 }
                 OP_POSITION_TIME => {
                     let duration = self.read_int_var(vm, ins, &script, 0);
-                    let mode = Self::read_ins_arg(&script, off, 1) as i32;
+                    let mode = script.get(off + 12).copied().unwrap_or(0) as i32;
                     let initial = if !vm.use_alternate_position() {
                         vm.position
                     } else {
@@ -2824,7 +2775,7 @@ impl AnmManager {
                 }
                 OP_ROTATION_TIME => {
                     let duration = self.read_int_var(vm, ins, &script, 0);
-                    let mode = Self::read_ins_arg(&script, off, 1) as i32;
+                    let mode = script.get(off + 12).copied().unwrap_or(0) as i32;
                     let final_rotation = Float3::new(
                         self.read_timed_vector_float(vm, ins, &script, 2),
                         self.read_timed_vector_float(vm, ins, &script, 3),
@@ -3130,6 +3081,9 @@ impl AnmManager {
             return 1;
         }
         self.post_script_update(vm);
+        if vm.position_callback == Some(VmCallback::PulsingRadialTrailUpdate) {
+            vm.update_pulsing_radial_trail();
+        }
         vm.script_timer.tick();
         set_anm_game_speed(saved_speed);
         0
@@ -3210,8 +3164,13 @@ impl AnmManager {
         let Some(label_ins) = Instruction::read(script, cursor) else {
             return true;
         };
-        vm.script_timer.set_current(i32::from(label_ins.time));
-        vm.current_instruction = Some(cursor.wrapping_add(usize::from(label_ins.size)));
+        let next = cursor.wrapping_add(usize::from(label_ins.size));
+        if let Some(next_ins) = Instruction::read(script, next) {
+            vm.script_timer.set_current(i32::from(next_ins.time));
+        } else {
+            vm.script_timer.set_current(i32::from(label_ins.time));
+        }
+        vm.current_instruction = Some(next);
         vm.set_flag(F_VISIBLE, true);
         false
     }
@@ -3230,6 +3189,42 @@ impl AnmManager {
             vm.rotation.z = fmath::add_normalize_angle(vm.rotation.z, g * vm.angular_velocity.z);
             vm.set_flag(F_UPDATE_ROTATION, true);
         }
+        if vm.position_interpolation.duration > 0 {
+            let value = vm.position_interpolation.evaluate();
+            if !vm.use_alternate_position() {
+                vm.position = value;
+            } else {
+                vm.alternate_position = value;
+            }
+        }
+        if vm.primary_color_interpolation.duration > 0 {
+            let value = vm.primary_color_interpolation.evaluate();
+            vm.primary_color.r = value.z as u8;
+            vm.primary_color.g = value.y as u8;
+            vm.primary_color.b = value.x as u8;
+        }
+        if vm.primary_alpha_interpolation.duration > 0 {
+            vm.primary_color.a = vm.primary_alpha_interpolation.evaluate() as u8;
+        }
+        if vm.scale_interpolation.duration > 0 {
+            let value = vm.scale_interpolation.evaluate();
+            vm.scale_x = value.x;
+            vm.scale_y = value.y;
+            vm.set_flag(F_UPDATE_SCALE, true);
+        }
+        if vm.rotation_interpolation.duration > 0 {
+            vm.rotation = vm.rotation_interpolation.evaluate_rotation();
+            vm.set_flag(F_UPDATE_ROTATION, true);
+        }
+        if vm.secondary_color_interpolation.duration > 0 {
+            let value = vm.secondary_color_interpolation.evaluate();
+            vm.secondary_color.r = value.z as u8;
+            vm.secondary_color.g = value.y as u8;
+            vm.secondary_color.b = value.x as u8;
+        }
+        if vm.secondary_alpha_interpolation.duration > 0 {
+            vm.secondary_color.a = vm.secondary_alpha_interpolation.evaluate() as u8;
+        }
         if vm.scale_growth.y != 0.0 {
             vm.scale_y += g * vm.scale_growth.y;
             vm.set_flag(F_UPDATE_SCALE, true);
@@ -3239,13 +3234,13 @@ impl AnmManager {
             vm.set_flag(F_UPDATE_SCALE, true);
             vm.set_flag(F_UPDATE_ROTATION, true);
         }
-        vm.uv_scroll_x += g * vm.uv_scroll_velocity_x;
+        vm.uv_scroll_x += vm.uv_scroll_velocity_x;
         if vm.uv_scroll_x >= 1.0 {
             vm.uv_scroll_x -= 1.0;
         } else if vm.uv_scroll_x < 0.0 {
             vm.uv_scroll_x += 1.0;
         }
-        vm.uv_scroll_y += g * vm.uv_scroll_velocity_y;
+        vm.uv_scroll_y += vm.uv_scroll_velocity_y;
         if vm.uv_scroll_y >= 1.0 {
             vm.uv_scroll_y -= 1.0;
         } else if vm.uv_scroll_y < 0.0 {
@@ -3254,46 +3249,10 @@ impl AnmManager {
         if vm.flag13() {
             vm.position_offset += self.position_offset_delta * g;
         }
-        if vm.position_interpolation.duration != 0 {
-            let value = vm.position_interpolation.evaluate();
-            if !vm.use_alternate_position() {
-                vm.position = value;
-            } else {
-                vm.alternate_position = value;
-            }
-        }
-        if vm.primary_color_interpolation.duration != 0 {
-            let value = vm.primary_color_interpolation.evaluate();
-            vm.primary_color.r = value.z as u8;
-            vm.primary_color.g = value.y as u8;
-            vm.primary_color.b = value.x as u8;
-        }
-        if vm.primary_alpha_interpolation.duration != 0 {
-            vm.primary_color.a = vm.primary_alpha_interpolation.evaluate() as u8;
-        }
-        if vm.scale_interpolation.duration != 0 {
-            let value = vm.scale_interpolation.evaluate();
-            vm.scale_x = value.x;
-            vm.scale_y = value.y;
-            vm.set_flag(F_UPDATE_SCALE, true);
-        }
-        if vm.rotation_interpolation.duration != 0 {
-            vm.rotation = vm.rotation_interpolation.evaluate();
-            vm.set_flag(F_UPDATE_ROTATION, true);
-        }
-        if vm.secondary_color_interpolation.duration != 0 {
-            let value = vm.secondary_color_interpolation.evaluate();
-            vm.secondary_color.r = value.z as u8;
-            vm.secondary_color.g = value.y as u8;
-            vm.secondary_color.b = value.x as u8;
-        }
-        if vm.secondary_alpha_interpolation.duration != 0 {
-            vm.secondary_color.a = vm.secondary_alpha_interpolation.evaluate() as u8;
-        }
-        if vm.render_mode() == 9 && vm.generated_vertex_count > 1 {
+        if vm.render_mode() == 9 && vm.int_var[0] > 1 {
             // Generated vertex ring (render mode 9), matching the native
             // `vertexCount = intVar0` loop and duplicated closing pair.
-            let vertex_count = vm.generated_vertex_count;
+            let vertex_count = vm.int_var[0];
             let count = vertex_count.wrapping_sub(1);
             if count > 0 {
                 let angle_step = fmath::TWO_PI / count as f32;
@@ -3380,10 +3339,6 @@ impl AnmManager {
                 self.vms_processed_this_frame += 1;
                 continue;
             }
-            let callback = self.vms[slot].vm.position_callback;
-            if callback.is_some() {
-                self.run_vm_callback(slot);
-            }
             let result = self.execute_script(slot);
             if result != 0 {
                 self.remove_vm(slot);
@@ -3409,13 +3364,14 @@ impl AnmManager {
             if slot >= self.vms.len() || !self.vms[slot].used {
                 continue;
             }
+            if self.suppress_vm_update && !self.vm_bypass_photo_suppression(slot) {
+                self.draw_layers[8].push(slot);
+                self.vms_processed_this_frame += 1;
+                continue;
+            }
             if self.vms[slot].vm.flags & F_DELETION_PENDING != 0 {
                 self.remove_vm(slot);
                 continue;
-            }
-            let callback = self.vms[slot].vm.position_callback;
-            if callback.is_some() {
-                self.run_vm_callback(slot);
             }
             let result = self.execute_script(slot);
             if result != 0 {
@@ -3424,17 +3380,6 @@ impl AnmManager {
                 self.draw_layers[8].push(slot);
             }
             self.vms_processed_this_frame += 1;
-        }
-    }
-
-    fn run_vm_callback(&mut self, slot: usize) {
-        let Some(callback) = self.vms.get(slot).and_then(|s| s.vm.position_callback) else {
-            return;
-        };
-        if callback == VmCallback::PulsingRadialTrailUpdate {
-            if let Some(slot) = self.vms.get_mut(slot) {
-                slot.vm.update_pulsing_radial_trail();
-            }
         }
     }
 
@@ -3591,7 +3536,7 @@ impl AnmManager {
         let Some(sprite) = vm.loaded_sprite else {
             return;
         };
-        let count = vm.generated_vertex_count.max(0) as usize;
+        let count = vm.int_var[0].max(0) as usize;
         for i in 0..count.saturating_sub(1) {
             let Some(a) = vm.generated_vertices.get(i * 2) else {
                 break;
@@ -4689,6 +4634,7 @@ mod tests {
         let mut vm = AnmVm::default();
         vm.set_render_mode(9);
         vm.generated_vertex_count = 3;
+        vm.int_var[0] = 3;
         vm.generated_vertices = vec![Vertex::screen(0.0, 0.0, 0.0, 0.0, 0.0, [0; 4]); 6];
         vm.int_var[1] = 2;
         vm.rotation.z = 0.0;

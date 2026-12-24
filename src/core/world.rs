@@ -1863,6 +1863,11 @@ impl PhotoWorld {
 
         // Chain calc priority 9: execute manager-owned ANM scripts after the
         // stage pipeline and before background/player/enemy updates.
+        // AnmManager::UpdateVms freezes non-bypass scripts during capture
+        // transitions while still placing them in draw layers.
+        self.anm.suppress_vm_update = self.task.capture_active
+            || self.task.captured_photo_active
+            || self.task.photo_transition_active;
         self.anm.update_primary();
         self.anm.update_secondary();
 
@@ -1874,15 +1879,17 @@ impl PhotoWorld {
             self.background.update(&mut self.anm, &task);
         }
         let frozen = self.task.capture_active || self.task.captured_photo_active;
-        if !frozen && self.task.player_death_transition_complete {
-            // Gameplay is ending; keep timers moving only.
-        } else if !frozen {
-            self.update_player(input);
+        if !frozen {
+            if self.task.photo_transition_active {
+                // PhotoPlayer::OnUpdate keeps only the pressed-shot latch.
+                if input.pressed & crate::core::input::PHOTO != 0 {
+                    self.player.camera.capture_requested = 1;
+                }
+            } else {
+                self.update_player(input);
+            }
         }
-        if !self.task.capture_active
-            && !self.task.captured_photo_active
-            && !self.task.photo_transition_active
-        {
+        if !self.task.capture_active && !self.task.captured_photo_active {
             self.update_enemies();
         }
         if !self.task.capture_active {

@@ -58,18 +58,9 @@ impl Timer {
         }
     }
 
-    /// `AnmVmTimerView::SetCurrent`.
+    /// `ZunTimer::SetCurrent(int)`.
     pub fn set_current(&mut self, value: i32) {
-        if self.flags & 1 == 0 {
-            self.current = 0;
-            self.previous = -999_999;
-            self.subframe = 0.0;
-            self.scale = anm_game_speed();
-            self.flags |= 1;
-        }
-        self.current = value;
-        self.subframe = value as f32;
-        self.previous = value - 1;
+        self.set_value(value);
     }
 
     /// `ZunTimer::SetCurrent(int)`: sets current and subframe while marking
