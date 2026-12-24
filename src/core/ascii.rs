@@ -17,6 +17,9 @@ pub const ASCII_SMALL_FONT_BANK: usize = 0x62;
 pub struct AsciiString {
     pub position: Float3,
     pub text: String,
+    /// Optional raw glyph indices when a caller needs codes outside UTF-8
+    /// (for example the result name-entry special glyphs 0x7f..0x81).
+    pub glyphs: Option<Vec<u8>>,
     pub color: u32,
     pub scale_x: f32,
     pub scale_y: f32,
@@ -30,6 +33,7 @@ impl Default for AsciiString {
         Self {
             position: Float3::ZERO,
             text: String::new(),
+            glyphs: None,
             color: 0xffff_ffff,
             scale_x: 1.0,
             scale_y: 1.0,
@@ -99,6 +103,7 @@ impl AsciiManager {
         self.strings.push(AsciiString {
             position,
             text,
+            glyphs: None,
             color: self.color,
             scale_x: self.scale_x,
             scale_y: self.scale_y,
@@ -129,12 +134,32 @@ impl AsciiManager {
         self.gui_strings.push(AsciiString {
             position,
             text,
+            glyphs: None,
             color: self.color,
             scale_x: self.scale_x,
             scale_y: self.scale_y,
             viewport_index: self.viewport_index,
             small_font: false,
             draw_shadow: false,
+        });
+    }
+
+    /// Adds a string whose bytes are drawn directly as ASCII-ANM glyph indices.
+    pub fn add_glyph_bytes(&mut self, position: Float3, glyphs: &[u8]) {
+        if self.strings.len() >= ASCII_MAX_STRINGS {
+            return;
+        }
+        let glyphs = glyphs.iter().take(512).copied().collect();
+        self.strings.push(AsciiString {
+            position,
+            text: String::new(),
+            glyphs: Some(glyphs),
+            color: self.color,
+            scale_x: self.scale_x,
+            scale_y: self.scale_y,
+            viewport_index: self.viewport_index,
+            small_font: false,
+            draw_shadow: self.draw_shadow,
         });
     }
 
@@ -162,7 +187,11 @@ impl AsciiManager {
             } else {
                 (self.space_width * string.scale_x, 14.0)
             };
-            for byte in string.text.bytes() {
+            let bytes: Vec<u8> = match &string.glyphs {
+                Some(glyphs) => glyphs.clone(),
+                None => string.text.bytes().collect(),
+            };
+            for byte in bytes {
                 if byte == b'\n' {
                     vm.position.y += line_height * string.scale_y;
                     vm.position.x = string.position.x;

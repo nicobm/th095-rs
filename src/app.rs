@@ -4598,18 +4598,18 @@ impl Running {
                             self.world.ascii.scale_y = 1.0;
                         }
                         let key = match index {
-                            RESULT_KEY_SPACE => "S".to_owned(),
-                            RESULT_KEY_BACKSPACE => "<".to_owned(),
-                            RESULT_KEY_END => "E".to_owned(),
-                            other => (RESULT_ALPHABET[other] as char).to_string(),
+                            RESULT_KEY_SPACE => 0x81u8,
+                            RESULT_KEY_BACKSPACE => 0x7f,
+                            RESULT_KEY_END => 0x80,
+                            other => RESULT_ALPHABET[other],
                         };
-                        self.world.ascii.add_string(
+                        self.world.ascii.add_glyph_bytes(
                             crate::core::types::Float3::new(
                                 column_x + offset,
                                 line_y + offset,
                                 0.0,
                             ),
-                            key,
+                            &[key],
                         );
                     }
                 }

@@ -192,9 +192,9 @@ comments and `help_XX.anm` pages. The pause and result menus use the original
 `pause.anm` capture, title and option scripts, including the numbered replay
 slot selector, replay-name entry keyboard and the success-result photo carousel
 with `S`-key Best Shot overwrite. Title attract playback rotates the bundled
-`demo0.rpy`–`demo2.rpy` replays after idle time. The custom keyboard glyph
-icons and the downscaled result capture background remain simplified; setting
-`TH095_GROUP` and `TH095_SCENE` still launches a scene directly.
+`demo0.rpy`–`demo2.rpy` replays after idle time. The downscaled result capture
+background remains simplified; setting `TH095_GROUP` and `TH095_SCENE` still
+launches a scene directly.
 
 ## Development
 
