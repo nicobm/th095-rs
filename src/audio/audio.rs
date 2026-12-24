@@ -376,6 +376,7 @@ impl Audio {
         }
         self.started = true;
         if self.no_audio {
+            self.load_bgm_table();
             return;
         }
         match open_stream(self.mixer.clone(), self.lost.clone()) {
@@ -433,7 +434,9 @@ impl Audio {
         if let Some(fmt) = fmt {
             self.tracks = parse_fmt(&fmt);
         }
-        if let Some(data) = self.source.read_disk("thbgm.dat") {
+        if !self.no_audio
+            && let Some(data) = self.source.read_disk("thbgm.dat")
+        {
             self.bgm_data = Some(Arc::new(data));
         }
     }

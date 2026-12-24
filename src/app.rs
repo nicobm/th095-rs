@@ -22,6 +22,9 @@ use crate::core::world::PhotoWorld;
 use crate::formats::cfg::Config;
 use crate::formats::ecl::PhotoEclFile;
 use crate::formats::score::ResultSaveData;
+use crate::formats::replay::{
+    Replay, ReplayFileHeader, ReplayInputData, ReplayInputFrame, demo_path,
+};
 use crate::formats::sht::PhotoSht;
 use crate::formats::std::StageData;
 use crate::joystick::Joystick;
@@ -88,10 +91,25 @@ pub fn encode_bmp_24_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 enum Screen {
     Title,
     SceneSelect,
+    MusicRoom,
+    Replay,
     Options,
+    Help,
     Playing,
     Paused,
     Result,
+}
+
+struct ReplayRecording {
+    frames: Vec<ReplayInputFrame>,
+    rng_seed: u16,
+}
+
+#[derive(Clone)]
+struct ReplayEntry {
+    path: String,
+    archive: bool,
+    label: String,
 }
 
 struct Running {
@@ -120,6 +138,11 @@ struct Running {
     menu_group: usize,
     menu_scene: usize,
     result_cleared: bool,
+    replays: Vec<ReplayEntry>,
+    music_titles: Vec<(String, String)>,
+    replay_recording: Option<ReplayRecording>,
+    replay_playback: Option<Replay>,
+    replay_frame: usize,
 }
 
 impl Running {
@@ -205,6 +228,7 @@ impl Running {
         } else {
             Screen::Title
         };
+        let music_titles = load_music_titles(&source);
         let mut running = Self {
             gfx,
             source,
@@ -231,9 +255,15 @@ impl Running {
             menu_group: start_group,
             menu_scene: start_scene,
             result_cleared: false,
+            replays: Vec::new(),
+            music_titles,
+            replay_recording: None,
+            replay_playback: None,
+            replay_frame: 0,
         };
         if screen == Screen::Playing {
             running.load_scene(initial_scene)?;
+            running.begin_recording();
         } else {
             running.play_title_music();
         }
@@ -482,12 +512,32 @@ impl Running {
         }
     }
 
-    fn start_scene_index(&mut self, scene_index: usize) {
+    fn begin_recording(&mut self) {
+        self.replay_playback = None;
+        self.replay_frame = 0;
+        self.replay_recording = Some(ReplayRecording {
+            frames: Vec::new(),
+            rng_seed: self.world.anm.rng.seed,
+        });
+    }
+
+    fn start_scene_index_with_replay(&mut self, scene_index: usize, replay: Option<Replay>) {
         match self.load_scene(scene_index) {
             Ok(()) => {
                 if let Some(scene) = SCENE_DEFINITIONS.get(scene_index) {
                     self.menu_group = scene.group;
                     self.menu_scene = scene.scene;
+                }
+                if let Some(replay) = replay {
+                    let seed = replay.input.rng_seed;
+                    self.world.anm.rng = crate::core::rng::Rng::seeded(seed);
+                    self.world.anm.alternate_rng = crate::core::rng::Rng::seeded(seed);
+                    self.world.anm.alternate_rng.save_seed();
+                    self.replay_playback = Some(replay);
+                    self.replay_frame = 0;
+                    self.replay_recording = None;
+                } else {
+                    self.begin_recording();
                 }
                 self.screen = Screen::Playing;
                 self.menu_selection = 0;
@@ -498,18 +548,154 @@ impl Running {
         }
     }
 
+    fn start_scene_index(&mut self, scene_index: usize) {
+        self.start_scene_index_with_replay(scene_index, None);
+    }
+
     fn retry_scene(&mut self) {
         let index = self.world.scene_index;
         self.start_scene_index(index);
     }
 
+    fn write_recorded_replay(&mut self) {
+        let Some(recording) = self.replay_recording.take() else {
+            return;
+        };
+        if recording.frames.is_empty() {
+            return;
+        }
+        let Some(dir) = self.save_dir.clone() else {
+            return;
+        };
+        let replay_dir = dir.join("replay");
+        let _ = std::fs::create_dir_all(&replay_dir);
+        let mut chosen = None;
+        for i in 0..10000u32 {
+            let name = format!("th95_ud{i:04}.rpy");
+            let path = replay_dir.join(&name);
+            if !path.exists() {
+                chosen = Some((name, path));
+                break;
+            }
+        }
+        let Some((_name, path)) = chosen else {
+            return;
+        };
+        let scene = SCENE_DEFINITIONS
+            .get(self.world.scene_index)
+            .copied()
+            .unwrap_or(SCENE_DEFINITIONS[0]);
+        let mut replay_name = [0u8; 9];
+        replay_name[..6].copy_from_slice(b"Replay");
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i32);
+        let replay = Replay {
+            header: ReplayFileHeader::default(),
+            input: ReplayInputData {
+                score_entry_index: scene.score_entry_index as u16,
+                scene_group: scene.group as i8,
+                scene_index: scene.scene as i8,
+                rng_seed: recording.rng_seed,
+                unknown_006: 0,
+                replay_name,
+                timestamp,
+                score: self.world.task.score,
+                recorded_configuration: self.cfg,
+                slow_rate: 100.0,
+                unknown_0e4: [0; 0x0c],
+                input_stream_size: 0,
+                fps_stream_size: 0,
+            },
+            frames: recording.frames,
+            fps_samples: Vec::new(),
+        };
+        let bytes = replay.to_bytes();
+        if let Err(e) = std::fs::write(&path, bytes) {
+            log::warn!("replay write {}: {e}", path.display());
+        } else {
+            log::info!("replay saved: {}", path.display());
+        }
+    }
+
     fn enter_result(&mut self) {
-        self.save_progress();
+        let playback = self.replay_playback.is_some();
+        self.replay_playback = None;
+        self.replay_frame = 0;
+        if !playback {
+            self.save_progress();
+            self.write_recorded_replay();
+        }
+        self.replay_recording = None;
         self.screen = Screen::Result;
         self.menu_selection = 0;
         self.result_cleared = self.world.task.photo_limit_transition_complete
             && !self.world.task.player_death_transition_complete;
         self.audio.stop_bgm();
+    }
+
+    fn refresh_replays(&mut self) {
+        let mut entries = Vec::new();
+        for index in 0..3usize {
+            let path = demo_path(index);
+            if let Some(raw) = self.source.read(&path)
+                && let Some(replay) = Replay::parse(&raw)
+            {
+                entries.push(ReplayEntry {
+                    path,
+                    archive: true,
+                    label: format!(
+                        "Demo {}  {}-{}  Score {:07}",
+                        index + 1,
+                        replay.input.scene_group + 1,
+                        replay.input.scene_index + 1,
+                        replay.input.score
+                    ),
+                });
+            }
+        }
+        if let Some(dir) = self.save_dir.clone() {
+            let replay_dir = dir.join("replay");
+            if let Ok(read) = std::fs::read_dir(&replay_dir) {
+                let mut files: Vec<_> = read
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("rpy"))
+                    })
+                    .collect();
+                files.sort();
+                for path in files {
+                    let name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("replay")
+                        .to_owned();
+                    let parsed = std::fs::read(&path)
+                        .ok()
+                        .and_then(|raw| Replay::parse(&raw));
+                    let label = match parsed {
+                        Some(r) => format!(
+                            "{}  {}-{}  Score {:07}",
+                            name,
+                            r.input.scene_group + 1,
+                            r.input.scene_index + 1,
+                            r.input.score
+                        ),
+                        None => name,
+                    };
+                    entries.push(ReplayEntry {
+                        path: path.to_string_lossy().into_owned(),
+                        archive: false,
+                        label,
+                    });
+                }
+            }
+        }
+        self.replays = entries;
+        self.menu_selection = 0;
     }
 
     fn return_to_title(&mut self) {
@@ -520,6 +706,8 @@ impl Running {
         self.world.sound.clear();
         self.world.task = PhotoTask::new();
         self.world.last_frame_rgba = None;
+        self.replay_recording = None;
+        self.replay_playback = None;
         self.screen = Screen::Title;
         self.menu_selection = 0;
         self.play_title_music();
@@ -537,6 +725,8 @@ impl Running {
             self.menu_group = scene.group;
             self.menu_scene = scene.scene;
         }
+        self.replay_recording = None;
+        self.replay_playback = None;
         self.screen = Screen::SceneSelect;
         self.menu_selection = 0;
         self.play_title_music();
@@ -555,7 +745,7 @@ impl Running {
     }
 
     fn step_title(&mut self) {
-        let count = 3;
+        let count = 6;
         if self.menu_nav() & UP != 0 {
             self.menu_selection = (self.menu_selection + count - 1) % count;
         }
@@ -573,12 +763,99 @@ impl Running {
                     self.menu_scene = self.menu_scene.min(max_scene);
                 }
                 1 => {
+                    self.screen = Screen::MusicRoom;
+                    self.menu_selection = 0;
+                }
+                2 => {
+                    self.refresh_replays();
+                    self.screen = Screen::Replay;
+                }
+                3 => {
                     self.screen = Screen::Options;
                     self.menu_selection = 0;
                 }
-                2 => self.quit = true,
+                4 => {
+                    self.screen = Screen::Help;
+                    self.menu_selection = 0;
+                }
+                5 => self.quit = true,
                 _ => {}
             }
+        }
+    }
+
+    fn step_music_room(&mut self) {
+        let tracks = self.audio.track_names();
+        if tracks.is_empty() {
+            if self.menu_cancel() || self.menu_confirm() {
+                self.screen = Screen::Title;
+                self.menu_selection = 0;
+            }
+            return;
+        }
+        let count = tracks.len();
+        if self.menu_selection >= count {
+            self.menu_selection = count - 1;
+        }
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + count - 1) % count;
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % count;
+        }
+        if self.menu_confirm() && self.menu_selection < count {
+            let name = tracks[self.menu_selection].clone();
+            self.audio.play_bgm_name(&name);
+        }
+        if self.menu_cancel() {
+            self.screen = Screen::Title;
+            self.menu_selection = 0;
+            self.play_title_music();
+        }
+    }
+
+    fn step_replay_browser(&mut self) {
+        if self.menu_cancel() {
+            self.screen = Screen::Title;
+            self.menu_selection = 0;
+            return;
+        }
+        if self.replays.is_empty() {
+            return;
+        }
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + self.replays.len() - 1)
+                % self.replays.len();
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % self.replays.len();
+        }
+        if self.menu_confirm() && self.menu_selection < self.replays.len() {
+            let entry = self.replays[self.menu_selection].clone();
+            let raw = if entry.archive {
+                self.source.read(&entry.path)
+            } else {
+                std::fs::read(&entry.path).ok()
+            };
+            let Some(replay) = raw.and_then(|bytes| Replay::parse(&bytes)) else {
+                return;
+            };
+            let scene_index = SCENE_DEFINITIONS
+                .iter()
+                .position(|d| {
+                    d.score_entry_index == replay.input.score_entry_index as usize
+                        || (d.group as i8 == replay.input.scene_group
+                            && d.scene as i8 == replay.input.scene_index)
+                })
+                .unwrap_or(0);
+            self.start_scene_index_with_replay(scene_index, Some(replay));
+        }
+    }
+
+    fn step_help(&mut self) {
+        if self.menu_cancel() || self.menu_confirm() {
+            self.screen = Screen::Title;
+            self.menu_selection = 0;
         }
     }
 
@@ -803,7 +1080,7 @@ impl Running {
         self.draw_menu_theme();
         self.push_centered(96.0, "東方文花帖　～ Shoot the Bullet.", 0xffe9b0, 255, 1.35);
         self.push_centered(140.0, "TH095-rs — Touhou 9.5 Photo Game", 0xb85a6a, 255, 0.85);
-        let items = ["Start Game", "Options", "Quit"];
+        let items = ["Start Game", "Music Room", "Replay", "Options", "Help", "Quit"];
         for (i, item) in items.iter().enumerate() {
             let selected = i == self.menu_selection;
             let text = if selected {
@@ -812,7 +1089,7 @@ impl Running {
                 (*item).to_owned()
             };
             self.push_centered(
-                240.0 + i as f32 * 42.0,
+                202.0 + i as f32 * 34.0,
                 &text,
                 if selected { 0xffe9b0 } else { 0xb0b0c0 },
                 if selected { 255 } else { 180 },
@@ -999,6 +1276,118 @@ impl Running {
         );
     }
 
+    fn draw_music_room_menu(&mut self) {
+        self.draw_menu_theme();
+        self.push_centered(62.0, "MUSIC ROOM", 0xffe9b0, 255, 1.45);
+        let tracks = self.audio.track_names();
+        if tracks.is_empty() {
+            self.push_centered(220.0, "No BGM tracks available", 0xb0b0c0, 220, 1.0);
+        } else {
+            for (i, track) in tracks.iter().enumerate() {
+                let selected = i == self.menu_selection;
+                let title = self
+                    .music_titles
+                    .iter()
+                    .find(|(path, _)| path.ends_with(track) || track.ends_with(path))
+                    .map(|(_, title)| title.as_str())
+                    .unwrap_or(track.as_str());
+                let text = format!(
+                    "{}{:02}. {}  [{}]",
+                    if selected { "> " } else { "  " },
+                    i + 1,
+                    title,
+                    track
+                );
+                self.push_centered(
+                    148.0 + i as f32 * 34.0,
+                    &text,
+                    if selected { 0xffe9b0 } else { 0xb0b0c0 },
+                    if selected { 255 } else { 190 },
+                    if selected { 1.0 } else { 0.9 },
+                );
+            }
+        }
+        self.push_centered(
+            420.0,
+            "Up/Down: track   Enter/Z: play   Esc/X: back",
+            0x9a9080,
+            190,
+            0.82,
+        );
+    }
+
+    fn draw_replay_menu(&mut self) {
+        self.draw_menu_theme();
+        self.push_centered(62.0, "REPLAY", 0xffe9b0, 255, 1.45);
+        if self.replays.is_empty() {
+            self.push_centered(220.0, "No replays available", 0xb0b0c0, 220, 1.05);
+        } else {
+            let count = self.replays.len();
+            let start = if count > 8 && self.menu_selection >= 4 {
+                (self.menu_selection + 1).saturating_sub(8)
+            } else {
+                0
+            };
+            for (row, entry) in self.replays.iter().enumerate().skip(start).take(8) {
+                let selected = row == self.menu_selection;
+                let text = format!(
+                    "{}{}",
+                    if selected { "> " } else { "  " },
+                    entry.label
+                );
+                self.recorder.draw_text(
+                    94.0,
+                    142.0 + (row - start) as f32 * 30.0,
+                    text,
+                    Self::bgra(if selected { 0xffe9b0 } else { 0xb0b0c0 }, if selected { 255 } else { 190 }),
+                    if selected { 1.0 } else { 0.9 },
+                );
+            }
+        }
+        self.push_centered(
+            425.0,
+            "Up/Down: select   Enter/Z: play   Esc/X: back",
+            0x9a9080,
+            190,
+            0.82,
+        );
+    }
+
+    fn draw_help_menu(&mut self) {
+        self.draw_menu_theme();
+        self.push_centered(64.0, "HELP", 0xffe9b0, 255, 1.5);
+        let lines = [
+            "Move Aya: Arrow keys / WASD",
+            "Aim / focus: hold X or K (Shift also focuses)",
+            "Shoot: Z or J",
+            "",
+            "Hold AIM + PHOTO to charge the viewfinder.",
+            "Release AIM while holding PHOTO to begin capture.",
+            "Release PHOTO to take the photo.",
+            "Compose enemies, bullets and lasers inside the frame.",
+            "Each scene has a photo quota and a time limit.",
+            "",
+            "Pause with Esc. Resume, retry or return to the menus.",
+            "Progress, Best Scores and Best Shots are saved automatically.",
+        ];
+        for (i, line) in lines.iter().enumerate() {
+            self.push_centered(
+                112.0 + i as f32 * 22.0,
+                line,
+                0xd8d8e0,
+                235,
+                0.82,
+            );
+        }
+        self.push_centered(
+            430.0,
+            "Enter/Z or Esc/X: back",
+            0x9a9080,
+            190,
+            0.82,
+        );
+    }
+
     fn draw(&mut self) {
         match self.screen {
             Screen::Playing => self.draw_world_scene(false),
@@ -1015,8 +1404,26 @@ impl Running {
                     log::error!("render failed: {e:#}");
                 }
             }
+            Screen::MusicRoom => {
+                self.draw_music_room_menu();
+                if let Err(e) = self.gfx.render(&self.recorder) {
+                    log::error!("render failed: {e:#}");
+                }
+            }
+            Screen::Replay => {
+                self.draw_replay_menu();
+                if let Err(e) = self.gfx.render(&self.recorder) {
+                    log::error!("render failed: {e:#}");
+                }
+            }
             Screen::Options => {
                 self.draw_options_menu();
+                if let Err(e) = self.gfx.render(&self.recorder) {
+                    log::error!("render failed: {e:#}");
+                }
+            }
+            Screen::Help => {
+                self.draw_help_menu();
                 if let Err(e) = self.gfx.render(&self.recorder) {
                     log::error!("render failed: {e:#}");
                 }
@@ -1050,6 +1457,30 @@ impl Running {
             self.menu_selection = 0;
             return;
         }
+        if self.replay_playback.is_some() {
+            let frame = self
+                .replay_playback
+                .as_ref()
+                .and_then(|replay| replay.frames.get(self.replay_frame))
+                .copied();
+            let Some(frame) = frame else {
+                self.replay_playback = None;
+                self.screen = Screen::Replay;
+                self.refresh_replays();
+                return;
+            };
+            self.input.previous = self.input.current;
+            self.input.current = frame.current_input;
+            self.input.pressed = frame.pressed_input;
+            self.input.released = frame.released_input;
+            self.replay_frame += 1;
+        } else if let Some(recording) = self.replay_recording.as_mut() {
+            recording.frames.push(ReplayInputFrame {
+                current_input: self.input.current,
+                pressed_input: self.input.pressed,
+                released_input: self.input.released,
+            });
+        }
         let warning = self.world.update(&self.input, &mut self.recorder);
         let _ = warning;
         self.world.anm.update_primary();
@@ -1068,7 +1499,10 @@ impl Running {
         match self.screen {
             Screen::Title => self.step_title(),
             Screen::SceneSelect => self.step_scene_select(),
+            Screen::MusicRoom => self.step_music_room(),
+            Screen::Replay => self.step_replay_browser(),
             Screen::Options => self.step_options(),
+            Screen::Help => self.step_help(),
             Screen::Playing => self.step_playing(),
             Screen::Paused => self.step_paused(),
             Screen::Result => self.step_result(),
@@ -1117,6 +1551,32 @@ impl Running {
             Err(e) => log::error!("capture failed: {e:#}"),
         }
     }
+}
+
+fn load_music_titles(source: &Source) -> Vec<(String, String)> {
+    let Some(raw) = source.read("musiccmt.txt") else {
+        return Vec::new();
+    };
+    let text = crate::formats::sjis::decode(&raw);
+    let mut entries = Vec::new();
+    let mut current_path: Option<String> = None;
+    for raw_line in text.lines() {
+        let line = raw_line.trim_matches(['\r', ' ', '\t', '\u{3000}']);
+        if let Some(path) = line.strip_prefix('@') {
+            current_path = Some(path.trim().to_owned());
+            continue;
+        }
+        if let Some(path) = current_path.as_deref() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with("No.") || line.contains("～") {
+                entries.push((path.to_owned(), line.to_owned()));
+                current_path = None;
+            }
+        }
+    }
+    entries
 }
 
 fn select_scene(settings: &Settings) -> usize {

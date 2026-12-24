@@ -98,13 +98,16 @@ th095 --help
 ```
 
 Without a scene override the game opens on the Rust title menu: **Start Game**
-leads to Scene Select, **Options** adjusts BGM/SFX volume, and **Quit** exits.
-Use the arrow keys to navigate, `Enter` / `Z` to confirm, and `Esc` / `X` to
-go back. During gameplay `Esc` opens the pause menu (Resume, Retry, Scene
-Select, Quit to Title); on player death or completing the photo quota the
-result screen reports score, best score, photos and attempts, and lets you
-retry or return to the menus. Progress, best scores, and Best Shot files are
-saved under the game folder.
+leads to Scene Select, **Music Room** browses and plays the `thbgm.fmt`
+tracks, **Replay** lists the bundled demos and your saved replays for
+playback, **Options** adjusts BGM/SFX volume, **Help** shows controls and
+capture instructions, and **Quit** exits. Use the arrow keys to navigate,
+`Enter` / `Z` to confirm, and `Esc` / `X` to go back. During gameplay `Esc`
+opens the pause menu (Resume, Retry, Scene Select, Quit to Title); on player
+death or completing the photo quota the result screen reports score, best
+score, photos and attempts, and lets you retry or return to the menus.
+Progress, best scores, Best Shot files and recorded replays
+(`replay/th95_udXXXX.rpy`) are saved under the game folder.
 
 ### Controls
 
@@ -173,15 +176,15 @@ Implemented in Rust:
   breakdown, best-shot recording, photo stage slots, countdown HUD, screen
   effects and stage/animation rendering.
 - Replay input history and RNG-compatible gameplay simulation.
-- Title menu, scene select, options (BGM/SFX volume), pause menu and result
-  screen, with score/Best Shot/configuration persistence.
+- Title menu, scene select, music room, replay browser/playback, options
+  (BGM/SFX volume), help, pause menu and result screen, with score, Best Shot,
+  replay and configuration persistence.
 
 The original ANM-art front-end layouts (animated title and scene-select
-screens, graphical options/music-room/help pages, replay browser and replay
-playback) remain the next translation milestone. The current build uses a
-functional Rust menu shell over the original scene catalog, save files and
-config fields; setting `TH095_GROUP` and `TH095_SCENE` still launches a scene
-directly.
+screens, graphical submenu pages and result screen) remain the next
+translation milestone. The current build uses a functional Rust menu shell
+over the original scene catalog, save files, replay files and config fields;
+setting `TH095_GROUP` and `TH095_SCENE` still launches a scene directly.
 
 ## Development
 
