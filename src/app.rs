@@ -3772,15 +3772,30 @@ impl Running {
         }
     }
 
-    fn set_result_photo_size(&mut self, id: u32) {
+    fn set_result_photo_size(&mut self, id: u32, photo_index: i32) {
+        let slot_size = self
+            .world
+            .stage
+            .slots
+            .get(photo_index.max(0) as usize)
+            .map(|slot| (slot.width as f32, slot.height as f32));
         let Some(vm) = self.world.anm.get_vm_mut(id) else {
             return;
         };
-        let Some(sprite) = vm.loaded_sprite else {
+        let Some(mut sprite) = vm.loaded_sprite else {
             return;
         };
-        vm.sprite_width = sprite.u_end * PHOTO_RESULT_TEXTURE_SIZE;
-        vm.sprite_height = sprite.v_end * PHOTO_RESULT_TEXTURE_SIZE;
+        let (w, h) = slot_size.unwrap_or((
+            sprite.u_end * PHOTO_RESULT_TEXTURE_SIZE,
+            sprite.v_end * PHOTO_RESULT_TEXTURE_SIZE,
+        ));
+        if w > 0.0 && h > 0.0 {
+            sprite.u_end = w / PHOTO_RESULT_TEXTURE_SIZE;
+            sprite.v_end = h / PHOTO_RESULT_TEXTURE_SIZE;
+            vm.loaded_sprite = Some(sprite);
+            vm.sprite_width = w;
+            vm.sprite_height = h;
+        }
     }
 
     fn prepare_result_best_shot(&mut self) {
@@ -3797,7 +3812,7 @@ impl Running {
             .anm
             .create_vm_variant0(photo_loaded, script, 0);
         self.result_photo_vm = id;
-        self.set_result_photo_size(id);
+        self.set_result_photo_size(id, best);
         if let Some(&captured_id) = self.world.stage.captured_photo_vms.get(best as usize)
             && captured_id != 0
         {
@@ -3867,7 +3882,7 @@ impl Running {
                     .anm
                     .create_vm_variant0(photo_loaded, script, 0);
                 self.result_photo_vm = id;
-                self.set_result_photo_size(id);
+                self.set_result_photo_size(id, self.result_photo_cursor);
                 let enter_interrupt = if direction > 0 {
                     PHOTO_RESULT_PREVIEW_ENTER_FROM_LEFT + 1
                 } else {

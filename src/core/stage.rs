@@ -528,23 +528,31 @@ impl PhotoStage {
                     }
                     let rgba_saved = rgba.clone();
                     self.slot_pixels[slot] = Some(rgba_saved);
-                    // Update photo.anm capture texture slot (RGBA8, size cap_w x cap_h).
-                    if let Some(loaded) = anm.loadeds.iter().find(|l| l.file_index == self.anm.map(|x| x as i32).unwrap_or(-1)) {
+                    // Update photo.anm capture texture slot on its fixed
+                    // 256x256 render-target surface; keep UVs normalized to it.
+                    if let Some(loaded) = anm.loaded(photo_anm) {
                         if let Some(&tex_id) = loaded.textures.get(slot) {
+                            let mut canvas = vec![0u8; 256 * 256 * 4];
+                            let row_bytes = cap_w.max(0) as usize * 4;
+                            for y in 0..cap_h.max(0) as usize {
+                                let src = y * row_bytes;
+                                let dst = y * 256 * 4;
+                                if src + row_bytes <= rgba.len()
+                                    && dst + row_bytes <= canvas.len()
+                                {
+                                    canvas[dst..dst + row_bytes]
+                                        .copy_from_slice(&rgba[src..src + row_bytes]);
+                                }
+                            }
                             rec.set_texture(
                                 tex_id,
                                 crate::out::drawlist::TextureData {
-                                    width: cap_w as u32,
-                                    height: cap_h as u32,
-                                    rgba: std::sync::Arc::from(rgba.clone()),
+                                    width: 256,
+                                    height: 256,
+                                    rgba: std::sync::Arc::from(canvas),
                                     label: Some(format!("capture{slot}")),
                                 },
                             );
-                        }
-                    }
-                    if let Some(loaded) = anm.loadeds.iter().find(|l| l.file_index == self.anm.map(|x| x as i32).unwrap_or(-1)) {
-                        if let Some(&tex_id) = loaded.textures.get(slot) {
-                            let _ = tex_id;
                         }
                     }
                     if self.captured_photo_vms[slot] != 0 {
