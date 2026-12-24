@@ -2343,8 +2343,9 @@ impl<'a> EclRunner<'a> {
             }
             ECL_OPCODE_FINISH_PHOTO_CARD_SESSION => {
                 let attached = self.enemy.attached_vm_id;
-                self.world.finish_photo_card(attached);
-                self.enemy.attached_vm_id = 0;
+                if self.world.finish_photo_card(attached) {
+                    self.enemy.attached_vm_id = 0;
+                }
             }
             ECL_OPCODE_SPAWN_PHOTO_PULSE => {
                 let v = self.read_int(0);

@@ -619,6 +619,7 @@ impl PhotoStage {
                             }
                             self.slots[slot].timestamp = timestamp;
                             self.slots[slot].slow_rate = slow_rate;
+                            save.best_shot_records[best_shot_index].slow_rate = slow_rate;
                             self.slots[slot].width = self.capture.width;
                             self.slots[slot].height = self.capture.height;
                             let current_best = save.score_entries[best_shot_index].score_breakdown.final_score;

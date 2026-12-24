@@ -877,7 +877,7 @@ impl Running {
             .copied()
             .unwrap_or(SCENE_DEFINITIONS[0]);
         self.world.ascii.reset_strings();
-        if self.world.stage.first_capture_frame {
+        if self.world.task.gameplay_load_active || self.world.stage.first_capture_frame {
             return;
         }
         let task = &self.world.task;
@@ -1428,9 +1428,9 @@ impl Running {
                 let crop_w = right.saturating_sub(left).max(1);
                 let crop_h = bottom.saturating_sub(top).max(1);
                 for y in 0..128usize {
-                    let sy = top + (y * crop_h / 128).min(crop_h - 1);
+                    let sy = top + (((2 * y + 1) * crop_h) / 256).min(crop_h - 1);
                     for x in 0..128usize {
-                        let sx = left + (x * crop_w / 128).min(crop_w - 1);
+                        let sx = left + (((2 * x + 1) * crop_w) / 256).min(crop_w - 1);
                         let si = (sy * sw + sx) * 4;
                         let di = (y * 128 + x) * 4;
                         if si + 4 <= data.len() {
@@ -3929,6 +3929,7 @@ impl Running {
                 return;
             };
             let score_index = self.world.best_shot_index;
+            self.world.save_data.reset_best_shot_record(score_index);
             if let Some(entry) = self.world.save_data.score_entries.get_mut(score_index) {
                 entry.score_breakdown = slot.score_breakdown;
                 entry.best_shot_slow_rate = slot.slow_rate;
@@ -3957,7 +3958,6 @@ impl Running {
             rec.score = slot.score;
             rec.group = (scene.group + 1) as u16;
             rec.scene = (scene.scene + 1) as u16;
-            rec.slow_rate = slot.slow_rate;
             rec.comment = slot.comment.clone();
             rec.photo_index = photo_index;
             rec.pixel_data = Some(pixels);
@@ -5067,7 +5067,11 @@ impl Running {
     fn flush_sounds(&mut self) {
         let played = self.world.sound.flush(i32::from(self.cfg.sfx_volume));
         for effect in played {
-            self.audio.play_se(effect.source, effect.pan, effect.volume);
+            if effect.stop {
+                self.audio.stop_se(effect.source);
+            } else {
+                self.audio.play_se(effect.source, effect.pan, effect.volume);
+            }
         }
     }
 

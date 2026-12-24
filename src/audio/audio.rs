@@ -646,6 +646,18 @@ impl Audio {
         }
     }
 
+    pub fn stop_se(&mut self, id: usize) {
+        self.ensure_started();
+        if self.no_audio {
+            return;
+        }
+        let mut m = lock(&self.mixer);
+        if let Some(v) = m.voices.get_mut(id) {
+            v.playing = false;
+            v.pos = 0.0;
+        }
+    }
+
     pub fn set_bgm_volume(&mut self, percent: i32) {
         let p = percent.clamp(0, 100) as f32 / 100.0;
         lock(&self.mixer).bgm_volume = p;

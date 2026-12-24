@@ -218,15 +218,10 @@ impl PhotoWorld {
     }
 
     pub fn begin_photo_card(&mut self, encoded_text: &[u8], enemy_position: Float3) -> u32 {
-        // Destroy previous ECL card session pointer (reference destroys only
-        // the active session object).
+        // Destroy any previous card VMs before creating the new session.
         if let Some(old) = self.card.take() {
-            if old.state == 0 {
-                self.anm.mark_for_deletion(old.background_vm_id);
-                self.anm.mark_for_deletion(old.text_vm_id);
-            } else {
-                self.card = Some(old);
-            }
+            self.anm.mark_for_deletion(old.background_vm_id);
+            self.anm.mark_for_deletion(old.text_vm_id);
         }
         let ascii_anm = self.ascii.ascii_anm;
         let text_anm = self.text_anm;
@@ -256,18 +251,21 @@ impl PhotoWorld {
         vm_id
     }
 
-    pub fn finish_photo_card(&mut self, attached_vm_id: u32) {
+    /// Returns whether an active card session was finished. A second FINISH
+    /// for the same session is a no-op, matching the nulled session pointer.
+    pub fn finish_photo_card(&mut self, attached_vm_id: u32) -> bool {
         let Some(card) = self.card.as_mut() else {
-            return;
+            return false;
         };
         if card.state != 0 {
-            return;
+            return false;
         }
         card.begin_finishing(&mut self.anm, &mut self.clear_color);
         self.background.stop_spell_background(&mut self.anm);
         if attached_vm_id != 0 {
             self.anm.mark_for_deletion(attached_vm_id);
         }
+        true
     }
 
     pub fn spawn_photo_pulse(&mut self, pos: Float3) -> u32 {
@@ -1251,6 +1249,7 @@ impl PhotoWorld {
         }
         set_anm_game_speed(1.0);
         self.player.camera.mode_timer.initialize();
+        self.sound.queue_stop(0x2c); // SOUND_CAMERA_FOCUS
         if !self.task.photo_sound_suppressed {
             self.play_sound(0x29, 0);
         }
@@ -1286,6 +1285,7 @@ impl PhotoWorld {
         self.player.camera.scoring_target_photographed = false;
         self.player.camera.mode = PHOTO_CAMERA_CAPTURED;
         self.player.camera.mode_timer.initialize();
+        self.sound.queue_stop(0x2c); // SOUND_CAMERA_FOCUS
     }
 
     fn camera_active_block(&mut self) {
@@ -1599,6 +1599,9 @@ impl PhotoWorld {
                     if self.player.camera.charge <= 0.0 {
                         self.camera_cancel_capture();
                     } else {
+                        if self.task.photo_sound_suppressed {
+                            self.sound.queue_stop(0x2c); // SOUND_CAMERA_FOCUS
+                        }
                         run_active = true;
                     }
                 }

@@ -450,7 +450,7 @@ impl PhotoCameraState {
                             sound.queue_effect(0x2a, 0); // SOUND_FOCUS_CHARGE
                         }
                         self.charge_timer.initialize();
-                        self.focus_charge();
+                        self.focus_charge(sound);
                         return;
                     }
                 } else {
@@ -467,7 +467,7 @@ impl PhotoCameraState {
             return;
         }
         if task.photo_sound_suppressed {
-            // StopSoundByIdx(SOUND_FOCUS_CHARGE) handled by the audio host.
+            sound.queue_stop(0x2a); // SOUND_FOCUS_CHARGE
         }
         let advanced_even = self.camera_age_timer.current != self.camera_age_timer.previous
             && self.camera_age_timer.current % 2 == 0;
@@ -485,13 +485,14 @@ impl PhotoCameraState {
         if !photo_pressed || !aim_pressed {
             self.focused = false;
             self.focus_charge_frames = 0;
+            sound.queue_stop(0x2a); // SOUND_FOCUS_CHARGE
             self.normal_charge();
             return;
         }
-        self.focus_charge();
+        self.focus_charge(sound);
     }
 
-    fn focus_charge(&mut self) {
+    fn focus_charge(&mut self, sound: &mut SoundQueue) {
         let step = if self.focus_charge_frames < PHOTO_FOCUS_RAMP_FRAMES {
             ((self.focus_charge_frames as f32 * PHOTO_FOCUS_RAMP_GAIN
                 / PHOTO_CHARGE_RAMP_DIVISOR)
@@ -506,6 +507,7 @@ impl PhotoCameraState {
             self.charge = 1.0;
             self.focused = false;
             self.focus_charge_frames = 0;
+            sound.queue_stop(0x2a); // SOUND_FOCUS_CHARGE
             self.normal_charge();
         }
     }

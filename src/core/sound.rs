@@ -178,6 +178,7 @@ pub struct QueuedEffect {
     pub source: usize,
     pub pan: i32,
     pub volume: i32,
+    pub stop: bool,
 }
 
 pub struct SoundQueue {
@@ -225,15 +226,44 @@ impl SoundQueue {
             }
             if self.pending_effects[slot] == effect {
                 let count = self.sample_counts[slot];
+                if count < 0 {
+                    // A play queued after a same-frame stop wins over it.
+                    self.pan_values[slot][0] = pan;
+                    self.sample_counts[slot] = 1;
+                    return;
+                }
                 if count >= SOUND_QUEUE_SAMPLES as i32 {
                     return;
                 }
-                if count >= 0 && (count as usize) < SOUND_QUEUE_SAMPLES {
+                if (count as usize) < SOUND_QUEUE_SAMPLES {
                     self.pan_values[slot][count as usize] = pan;
                 }
                 self.sample_counts[slot] = count.wrapping_add(1);
                 return;
             }
+        }
+    }
+
+    /// `SoundPlayer::StopSoundByIdx`: reuse the pending slot for the effect
+    /// when present, otherwise append a stop request to the queue.
+    pub fn queue_stop(&mut self, effect: i32) {
+        if effect < 0 || effect as usize >= SOUND_DEFINITION_COUNT {
+            return;
+        }
+        let mut empty = None;
+        for slot in 0..SOUND_QUEUE_SLOTS {
+            if self.pending_effects[slot] < 0 {
+                empty = Some(slot);
+                break;
+            }
+            if self.pending_effects[slot] == effect {
+                self.sample_counts[slot] = -1;
+                return;
+            }
+        }
+        if let Some(slot) = empty {
+            self.pending_effects[slot] = effect;
+            self.sample_counts[slot] = -1;
         }
     }
 
@@ -263,6 +293,14 @@ impl SoundQueue {
             let count = self.sample_counts[slot];
             if count < 0 {
                 self.sample_counts[slot] = 0;
+                if (effect as usize) < SOUND_DEFINITION_COUNT {
+                    out.push(QueuedEffect {
+                        source: SOUND_DEFINITIONS[effect as usize].source as usize,
+                        pan: 0,
+                        volume: 0,
+                        stop: true,
+                    });
+                }
                 continue;
             }
             let mut pan = 0i32;
@@ -285,6 +323,7 @@ impl SoundQueue {
                     source: definition.source as usize,
                     pan,
                     volume,
+                    stop: false,
                 });
             }
         }
@@ -321,7 +360,8 @@ mod tests {
             QueuedEffect {
                 source: 2,
                 pan: 150,
-                volume: -1100
+                volume: -1100,
+                stop: false
             }
         );
         assert_eq!(played[1].source, 1);
@@ -329,6 +369,24 @@ mod tests {
         assert_eq!(played[1].volume, -1500);
         // Queue is empty after flush.
         assert!(queue.flush(100).is_empty());
+    }
+
+    #[test]
+    fn stop_requests_merge_with_pending_plays_and_emit_stop_markers() {
+        let mut queue = SoundQueue::new();
+        queue.queue_effect(44, 0);
+        queue.queue_stop(44);
+        let played = queue.flush(100);
+        assert_eq!(played.len(), 1);
+        assert!(played[0].stop);
+        assert_eq!(played[0].source, 34);
+
+        queue.queue_stop(44);
+        queue.queue_effect(44, 0);
+        let played = queue.flush(100);
+        assert_eq!(played.len(), 1);
+        assert!(!played[0].stop);
+        assert_eq!(played[0].source, 34);
     }
 
     #[test]
