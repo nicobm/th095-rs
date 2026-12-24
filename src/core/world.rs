@@ -1978,6 +1978,9 @@ impl PhotoWorld {
     pub fn draw_playing_world(&mut self, rec: &mut Recorder) {
         self.anm.screen_shake_x = self.playfield_shake.0;
         self.anm.screen_shake_y = self.playfield_shake.1;
+        // Gameplay draw priorities 4..21 use the playfield viewport; D3D clips
+        // them to its rect until layers 7/8 install the full-window viewport.
+        rec.set_scissor(Some(crate::out::drawlist::Rect::PLAYFIELD));
         // Background high priority (chain draw priority 4).
         {
             let task = self.task.clone();
@@ -2065,7 +2068,8 @@ impl PhotoWorld {
             let PhotoWorld { ascii, anm, .. } = self;
             ascii.draw_gui_strings_queue(anm, rec);
         }
-        // ANM layers 7-8 (priorities 24-25).
+        // ANM layers 7-8 (priorities 24-25): full-window viewport.
+        rec.set_scissor(None);
         self.anm.draw_layer(7, rec);
         self.anm.draw_layer(8, rec);
         // Photo stage overlay and score display (priority 26).
@@ -2094,8 +2098,7 @@ impl PhotoWorld {
     }
 
     pub fn draw_world(&mut self, rec: &mut Recorder) {
-        let mut dummy = Recorder::new();
-        let _ = &mut dummy;
+        rec.set_scissor(Some(crate::out::drawlist::Rect::PLAYFIELD));
         // Background high priority.
         {
             let task = self.task.clone();
@@ -2154,7 +2157,8 @@ impl PhotoWorld {
             player.draw_player(anm, rec);
             player.camera.draw(anm, rec, &task);
         }
-        // Photo stage overlay and score display.
+        // Photo stage overlay and score display (full-window viewport).
+        rec.set_scissor(None);
         {
             let task = self.task.clone();
             let saved_best_score = self

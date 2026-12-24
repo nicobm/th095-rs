@@ -4160,7 +4160,12 @@ impl Running {
         self.add_hud();
         if show_overlay {
             self.world.draw_world(&mut self.recorder);
-            for layer in 0..9 {
+            self.recorder.set_scissor(Some(Rect::PLAYFIELD));
+            for layer in 0..7 {
+                self.world.anm.draw_layer(layer, &mut self.recorder);
+            }
+            self.recorder.set_scissor(None);
+            for layer in 7..9 {
                 self.world.anm.draw_layer(layer, &mut self.recorder);
             }
             self.world
@@ -4169,11 +4174,7 @@ impl Running {
             self.world
                 .ascii
                 .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
-            if self.result_kind == 1 && self.pause_loaded.is_some() {
-                for layer in 0..9 {
-                    self.world.anm.draw_layer(layer, &mut self.recorder);
-                }
-            } else {
+            if !(self.result_kind == 1 && self.pause_loaded.is_some()) {
                 self.draw_pause_overlay();
             }
         } else {

@@ -632,6 +632,15 @@ impl Laser {
             }
             if sample_idx != 0 {
                 self.length = 0.0;
+            } else {
+                run_len = 0;
+                while sample_idx < sample_count && !hits[sample_idx] {
+                    sample_idx += 1;
+                    run_len += 1;
+                }
+                if sample_idx < sample_count {
+                    self.length = run_len as f32 * PHOTO_LASER_SAMPLE_SPACING;
+                }
             }
             while sample_idx < sample_count {
                 while sample_idx < sample_count && hits[sample_idx] {
