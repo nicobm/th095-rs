@@ -156,7 +156,6 @@ impl Laser {
         bullet_anm: LoadedId,
         body_script: i32,
         tail_script: i32,
-        alignment_y: u32,
     ) {
         self.body_vm = AnmVm::default();
         self.body_vm.initialize();
@@ -165,8 +164,9 @@ impl Laser {
         anm.execute_standalone_vm(&mut self.body_vm);
         self.body_vm.flags = (self.body_vm.flags & !(3 << 4)) | (1 << 4);
         self.body_vm.set_render_mode(1);
-        self.body_vm.flags = (self.body_vm.flags & !(3 << 18)) | (1 << 18);
-        self.body_vm.flags = (self.body_vm.flags & !(3 << 20)) | (alignment_y << 20);
+        // alignmentX = CENTER (0), alignmentY = END (2).
+        self.body_vm.flags &= !(3 << 18);
+        self.body_vm.flags = (self.body_vm.flags & !(3 << 20)) | (2 << 20);
 
         self.tail_vm = AnmVm::default();
         self.tail_vm.initialize();
@@ -175,8 +175,9 @@ impl Laser {
         anm.execute_standalone_vm(&mut self.tail_vm);
         self.tail_vm.flags = (self.tail_vm.flags & !(3 << 4)) | (1 << 4);
         self.tail_vm.set_render_mode(1);
-        self.tail_vm.flags = (self.tail_vm.flags & !(3 << 18)) | (1 << 18);
-        self.tail_vm.flags = (self.tail_vm.flags & !(3 << 20)) | (alignment_y << 20);
+        // The tail keeps the default center alignment.
+        self.tail_vm.flags &= !(3 << 18);
+        self.tail_vm.flags &= !(3 << 20);
     }
 
     pub fn new_straight(args: &PhotoStraightLaserSpawnArgs, id: u32, anm: &mut AnmManager, bullet_anm: LoadedId) -> Self {
@@ -205,7 +206,7 @@ impl Laser {
         laser.velocity.from_angle_magnitude(laser.angle, laser.speed);
         let body_script = Self::script_base(args.laser_type) + args.color as i32;
         let tail_script = BULLET_ANM_SCRIPT_LASER_TAIL_BASE + args.color as i32;
-        laser.setup_vms(anm, bullet_anm, body_script, tail_script, 2);
+        laser.setup_vms(anm, bullet_anm, body_script, tail_script);
         laser
     }
 
@@ -231,7 +232,7 @@ impl Laser {
         laser.rotating.speed = args.speed;
         let body_script = Self::script_base(args.laser_type) + args.color as i32;
         let tail_script = BULLET_ANM_SCRIPT_LASER_TAIL_BASE + args.color as i32;
-        laser.setup_vms(anm, bullet_anm, body_script, tail_script, 0);
+        laser.setup_vms(anm, bullet_anm, body_script, tail_script);
         laser
     }
 

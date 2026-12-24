@@ -2214,13 +2214,6 @@ impl<'a> EclRunner<'a> {
                 let photo_index = self.read_int(1);
                 let slot2 = self.read_int(0);
                 let sub = self.read_int(2);
-                for slot in [slot1, slot2] {
-                    if slot >= 0 && (slot as usize) < self.enemy.ecl_schedule.photo_indices.len() {
-                        if slot == slot1 {
-                            // first store happens before the second slot read
-                        }
-                    }
-                }
                 if slot1 >= 0 && (slot1 as usize) < self.enemy.ecl_schedule.photo_indices.len() {
                     self.enemy.ecl_schedule.photo_indices[slot1 as usize] = photo_index;
                 }

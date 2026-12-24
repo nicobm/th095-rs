@@ -633,7 +633,8 @@ impl PhotoBullet {
                     self.transform_index += 2;
                     if fade_parent {
                         self.begin_despawn();
-                        continue;
+                        self.transform_index += 1;
+                        return;
                     }
                     continue;
                 }
@@ -648,7 +649,10 @@ impl PhotoBullet {
                 }
                 _ => {}
             }
+            // The original `break`s out of the transform switch and runs the
+            // single shared ++transformIndex before returning.
             self.transform_index += 1;
+            return;
         }
     }
 }
@@ -1247,5 +1251,48 @@ mod tests {
         assert!(mgr.bullets.iter().any(|b| b.bullet_type == 2));
         let captured = mgr.capture_photo_targets(Float3::new(10.0, 20.0, 0.0), Float3::new(64.0, 64.0, 0.0), &mut sound, &task);
         assert_eq!(captured.len(), 1);
+    }
+
+    #[test]
+    fn transform_program_stops_after_one_activation() {
+        use crate::core::sound::SoundQueue;
+
+        let mut bullet = PhotoBullet::default();
+        bullet.transform_flags = PHOTO_BULLET_TRANSFORM_DECELERATE
+            | PHOTO_BULLET_TRANSFORM_PLAY_SOUND;
+        let mut first = PhotoBulletTransformRecord::default();
+        first.kind = PHOTO_BULLET_TRANSFORM_DECELERATE;
+        first.allow_while_active = 1;
+        let mut second = PhotoBulletTransformRecord::default();
+        second.kind = PHOTO_BULLET_TRANSFORM_PLAY_SOUND;
+        second.allow_while_active = 1;
+        second.payload.set_i2(0x24);
+        bullet.transforms[0] = first;
+        bullet.transforms[1] = second;
+        let mut anm = crate::core::anm::AnmManager::new();
+        let mut sound = SoundQueue::new();
+        let mut children = Vec::new();
+        bullet.advance_transform_program(&mut anm, 0, &mut sound, &mut children);
+        assert_eq!(bullet.transform_index, 1);
+        assert_ne!(
+            bullet.active_transform_flags & PHOTO_BULLET_TRANSFORM_DECELERATE,
+            0
+        );
+        assert_eq!(sound.pending_effects[0], -1);
+
+        let mut despawning = PhotoBullet::default();
+        despawning.transform_flags = PHOTO_BULLET_TRANSFORM_DESPAWN
+            | PHOTO_BULLET_TRANSFORM_SET_OWNER_TAG;
+        let mut despawn = PhotoBulletTransformRecord::default();
+        despawn.kind = PHOTO_BULLET_TRANSFORM_DESPAWN;
+        let mut owner = PhotoBulletTransformRecord::default();
+        owner.kind = PHOTO_BULLET_TRANSFORM_SET_OWNER_TAG;
+        owner.payload.set_i2(77);
+        despawning.transforms[0] = despawn;
+        despawning.transforms[1] = owner;
+        despawning.advance_transform_program(&mut anm, 0, &mut sound, &mut children);
+        assert_eq!(despawning.state, PHOTO_BULLET_STATE_DESPAWN_TRANSITION);
+        assert_eq!(despawning.transform_index, 1);
+        assert_eq!(despawning.owner_tag, 0);
     }
 }

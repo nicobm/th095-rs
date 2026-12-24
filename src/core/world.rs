@@ -667,15 +667,7 @@ impl PhotoWorld {
             enemy.child_ecl_blocks.fill(None);
             enemy.bullet_spawn_descriptor = template_descriptor;
             enemy.shoot_interval_frames = 0;
-            if sub >= 0
-                && let Some(off) = off
-            {
-                enemy.main_ecl_context = EnemyEclContext::default();
-                enemy.main_ecl_context.current_instr = Some(off);
-                enemy.main_ecl_context.time.initialize();
-                enemy.main_ecl_context.secondary_time.initialize();
-                enemy.main_ecl_context.sub_id = sub;
-            }
+            enemy.main_ecl_context.initialize_subroutine(sub, off);
         }
     }
 

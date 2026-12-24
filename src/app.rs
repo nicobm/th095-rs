@@ -546,8 +546,7 @@ impl Running {
                 .map_or(0, |d| d.as_millis() as u16)
         });
         let mut rng = crate::core::rng::Rng::seeded(seed);
-        let mut alternate_rng = crate::core::rng::Rng::seeded(seed);
-        alternate_rng.save_seed();
+        let alternate_rng = crate::core::rng::Rng::seeded(seed);
         let score_bytes = save_dir
             .as_deref()
             .and_then(|d| std::fs::read(crate::sources::find_file(d, "scoreth095.dat")).ok());
@@ -1291,8 +1290,6 @@ impl Running {
                 if let Some(replay) = replay {
                     let seed = replay.input.rng_seed;
                     self.world.anm.rng = crate::core::rng::Rng::seeded(seed);
-                    self.world.anm.alternate_rng = crate::core::rng::Rng::seeded(seed);
-                    self.world.anm.alternate_rng.save_seed();
                     self.replay_playback = Some(replay);
                     self.replay_frame = 0;
                     self.replay_recording = None;
