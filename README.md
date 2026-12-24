@@ -181,11 +181,12 @@ Implemented in Rust:
   (BGM/SFX volume), help, pause menu and result screen, with score, Best Shot,
   replay and configuration persistence.
 
-The title screen, music room, replay browser, options and help pages use the
-original `title.anm` artwork, scripts and `title_v.anm` version badge, with
-the original `musiccmt.txt` track comments and `help_XX.anm` pages. The
-remaining original front-end pieces (animated scene-select mission
-cards/portraits and result-screen ANM layouts) are still represented by
+The title screen, scene select, music room, replay browser, options and help
+pages use the original `title.anm` artwork, scripts and `title_v.anm` version
+badge, with the original `mission.msg` mission text, `mission*.anm` cards,
+`fc*.anm` portraits, `bestshot/bs_*.dat` previews, `musiccmt.txt` track
+comments and `help_XX.anm` pages. The remaining original front-end pieces
+(the pause and result-screen ANM layouts) are still represented by
 functional Rust menus over the original scene catalog, save files, replay
 files and config fields; setting `TH095_GROUP` and `TH095_SCENE` still
 launches a scene directly.

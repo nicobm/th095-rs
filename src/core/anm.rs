@@ -1573,6 +1573,31 @@ impl AnmManager {
         }
     }
 
+    /// Direct `SetColor1Interpolation` setup on a VM, used by the scene
+    /// select background tint to animate primary colour towards a group color.
+    pub fn set_vm_color1_interpolation(
+        &mut self,
+        id: u32,
+        duration: i32,
+        mode: i32,
+        final_argb: u32,
+    ) -> bool {
+        let Some(slot) = self.find_vm_slot(id) else {
+            return false;
+        };
+        let vm = &mut self.vms[slot].vm;
+        let initial = vm.primary_color;
+        let final_color = Color::from_argb(final_argb);
+        Self::start_color_interpolation(
+            &mut vm.primary_color_interpolation,
+            initial,
+            final_color,
+            duration,
+            mode,
+        );
+        true
+    }
+
     pub fn remove_vm(&mut self, slot: usize) {
         if slot >= self.vms.len() || !self.vms[slot].used {
             return;
@@ -3506,7 +3531,12 @@ impl AnmManager {
             + vm.position_offset.y
             + vm.alternate_position.y
             + self.screen_shake_y;
-        let scale = vm.scale_y.max(0.01);
+        let glyph_h = if vm.glyph_height == 0 {
+            16.0
+        } else {
+            f32::from(vm.glyph_height)
+        };
+        let scale = vm.scale_y.max(0.01) * glyph_h / 16.0;
         let glyph_w = if vm.glyph_width == 0 {
             16.0
         } else {
