@@ -110,8 +110,8 @@ back. During gameplay
 completing the photo quota the result screen shows the original failure/success
 menu (retry, next scene, return to scene select, save replay) with score,
 high-score, total-score and slow-rate statistics on completion. Progress, best
-scores, Best Shot files, `th095.cfg` and recorded replays
-(`replay/th95_udXXXX.rpy`) are saved under the game folder.
+scores, Best Shot files, `th095.cfg` and recorded replays (saved to numbered
+`replay/th95_XX.rpy` slots) are stored under the game folder.
 
 ### Controls
 
@@ -189,11 +189,11 @@ pages use the original `title.anm` artwork, scripts and `title_v.anm` version
 badge, with the original `mission.msg` mission text, `mission*.anm` cards,
 `fc*.anm` portraits, `bestshot/bs_*.dat` previews, `musiccmt.txt` track
 comments and `help_XX.anm` pages. The pause and result menus use the original
-`pause.anm` capture, title and option scripts. Title attract playback rotates
-the bundled `demo0.rpy`–`demo2.rpy` replays after idle time. Replay slot
-selection/name entry and the result photo carousel remain simplified (recorded
-replays are auto-saved under `replay/th95_udXXXX.rpy`); setting `TH095_GROUP`
-and `TH095_SCENE` still launches a scene directly.
+`pause.anm` capture, title and option scripts, including the numbered replay
+slot selector and replay-name entry keyboard. Title attract playback rotates
+the bundled `demo0.rpy`–`demo2.rpy` replays after idle time. The result photo
+carousel and the custom keyboard glyph icons remain simplified; setting
+`TH095_GROUP` and `TH095_SCENE` still launches a scene directly.
 
 ## Development
 
