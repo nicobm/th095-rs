@@ -249,6 +249,7 @@ impl Laser {
             || pos.y - height >= 448.0
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
         anm: &mut AnmManager,
@@ -256,6 +257,8 @@ impl Laser {
         player: &mut PhotoPlayer,
         sound: &mut SoundQueue,
         task: &PhotoTask,
+        item_spawns: &mut Vec<(Float3, u32)>,
+        new_effects: &mut Vec<Laser>,
     ) -> bool {
         if self.kind == 0 {
             if self.length < self.straight.maximum_length {
@@ -300,12 +303,17 @@ impl Laser {
                     self.length - PHOTO_LASER_HIT_LENGTH_MARGIN,
                 );
                 if hit {
-                    let pos = player.player_position;
-                    let old = player.mode;
-                    player.mode = crate::core::player::PHOTO_PLAYER_MODE_ACTIVE;
                     player.die(anm, bullet_anm, sound, task);
-                    let _ = pos;
-                    let _ = old;
+                    let pos = player.player_position;
+                    self.check_collision(
+                        pos,
+                        Float3::new(PHOTO_LASER_HIT_CLEAR_SIZE, PHOTO_LASER_HIT_CLEAR_SIZE, 0.0),
+                        0,
+                        anm,
+                        bullet_anm,
+                        item_spawns,
+                        new_effects,
+                    );
                 }
             }
             let body_width = self.body_vm.loaded_sprite.map_or(1.0, |s| s.width.max(1.0));
@@ -383,6 +391,16 @@ impl Laser {
                 );
                 if hit {
                     player.die(anm, bullet_anm, sound, task);
+                    let pos = player.player_position;
+                    self.check_collision(
+                        pos,
+                        Float3::new(PHOTO_LASER_HIT_CLEAR_SIZE, PHOTO_LASER_HIT_CLEAR_SIZE, 0.0),
+                        0,
+                        anm,
+                        bullet_anm,
+                        item_spawns,
+                        new_effects,
+                    );
                 }
             }
             let body_width = self.body_vm.loaded_sprite.map_or(1.0, |s| s.width.max(1.0));
@@ -704,16 +722,22 @@ impl PhotoEffectManager {
                 }
             }
             if self.effects[i].state == EFFECT_STATE_RETIRED
-                || self.effects[i].update(anm, bullet_anm, player, sound, task)
+                || self.effects[i].update(
+                    anm,
+                    bullet_anm,
+                    player,
+                    sound,
+                    task,
+                    &mut item_spawns,
+                    &mut new_effects,
+                )
             {
                 self.effects.remove(i);
                 continue;
             }
-            // Capture collision spawns particles/fragments when requested.
             self.effects[i].timer.tick();
             i += 1;
         }
-        let _ = (&mut new_effects, &mut item_spawns);
         self.effects.extend(new_effects);
     }
 
@@ -811,4 +835,50 @@ pub fn effect_color(index: i16) -> u32 {
         .get(index.max(0) as usize)
         .copied()
         .unwrap_or(0xffff_ffff)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn follow_photo_target_only_moves_following_rotating_lasers() {
+        let mut mgr = PhotoEffectManager::new();
+        let mut following = Laser {
+            kind: 1,
+            state: EFFECT_STATE_ACTIVE,
+            timer: Timer::new(),
+            position: Float3::new(1.0, 2.0, 0.0),
+            velocity: Float3::ZERO,
+            angle: 0.0,
+            length: 10.0,
+            width: 2.0,
+            speed: 0.0,
+            tail_offset: 0.0,
+            deletion_counter: 0,
+            id: 1,
+            straight: PhotoStraightLaserSpawnArgs::default(),
+            rotating: PhotoRotatingLaserSpawnArgs {
+                flags: 1,
+                ..Default::default()
+            },
+            body_vm: AnmVm::default(),
+            tail_vm: AnmVm::default(),
+        };
+        let mut fixed = following.clone();
+        fixed.id = 2;
+        fixed.rotating.flags = 0;
+        fixed.position = Float3::new(9.0, 9.0, 0.0);
+        mgr.effects.push(following.clone());
+        mgr.effects.push(fixed.clone());
+        mgr.follow_photo_target(Some(Float3::new(-20.0, 30.0, 0.0)));
+        assert_eq!(mgr.effects[0].position, Float3::new(-20.0, 30.0, 0.0));
+        assert_eq!(mgr.effects[1].position, Float3::new(9.0, 9.0, 0.0));
+        mgr.follow_photo_target(None);
+        assert_eq!(mgr.effects[0].position, Float3::new(-20.0, 30.0, 0.0));
+        // Keep the clone alive for future fixture edits.
+        following.position = mgr.effects[0].position;
+        assert_eq!(following.position, mgr.effects[0].position);
+    }
 }

@@ -1880,6 +1880,15 @@ impl PhotoWorld {
                     set_anm_game_speed(0.0);
                 }
                 if !self.task.photo_transition_active {
+                    let follow_target = self
+                        .enemies
+                        .photo_targets
+                        .first()
+                        .and_then(|target| *target)
+                        .and_then(|index| self.enemies.enemy_pool.get(index))
+                        .filter(|enemy| enemy.control.active)
+                        .map(|enemy| enemy.position);
+                    self.effects.follow_photo_target(follow_target);
                     let PhotoWorld {
                         effects,
                         anm,
