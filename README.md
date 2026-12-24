@@ -97,16 +97,17 @@ th095 --version
 th095 --help
 ```
 
-Without a scene override the game opens on the Rust title menu: **Start Game**
-leads to Scene Select, **Music Room** browses and plays the `thbgm.fmt`
-tracks, **Replay** lists the bundled demos and your saved replays for
-playback, **Options** adjusts BGM/SFX volume, **Help** shows controls and
-capture instructions, and **Quit** exits. Use the arrow keys to navigate,
-`Enter` / `Z` to confirm, and `Esc` / `X` to go back. During gameplay `Esc`
-opens the pause menu (Resume, Retry, Scene Select, Quit to Title); on player
-death or completing the photo quota the result screen reports score, best
-score, photos and attempts, and lets you retry or return to the menus.
-Progress, best scores, Best Shot files and recorded replays
+Without a scene override the game opens on the title menu: **Start Game**
+leads to Scene Select, **Replay** opens the replay browser for numbered replay
+slots and `th95_udXXXX.rpy` recordings, **Music Room** shows `musiccmt.txt`
+titles/comments and plays the `thbgm.fmt` tracks, **Options** configures
+photo/aim/menu gamepad bindings, window mode and BGM/SFX volume, **Help** opens
+the original `help_XX.anm` pages, and **Quit** exits. Use the arrow keys to
+navigate, `Enter` / `Z` to confirm, and `Esc` / `X` to go back. During gameplay
+`Esc` opens the pause menu (Resume, Retry, Scene Select, Quit to Title); on
+player death or completing the photo quota the result screen reports score,
+best score, photos and attempts, and lets you retry or return to the menus.
+Progress, best scores, Best Shot files, `th095.cfg` and recorded replays
 (`replay/th95_udXXXX.rpy`) are saved under the game folder.
 
 ### Controls
@@ -180,13 +181,14 @@ Implemented in Rust:
   (BGM/SFX volume), help, pause menu and result screen, with score, Best Shot,
   replay and configuration persistence.
 
-The title screen uses the original `title.anm` artwork, menu-row scripts and
-`title_v.anm` version badge, with submenu backdrops drawn from the same
-resources. The remaining original front-end pieces (animated scene-select
-mission cards/portraits, graphical options/music-room/help pages and the
-pause/result ANM layouts) are still represented by functional Rust menus
-over the original scene catalog, save files, replay files and config fields;
-setting `TH095_GROUP` and `TH095_SCENE` still launches a scene directly.
+The title screen, music room, replay browser, options and help pages use the
+original `title.anm` artwork, scripts and `title_v.anm` version badge, with
+the original `musiccmt.txt` track comments and `help_XX.anm` pages. The
+remaining original front-end pieces (animated scene-select mission
+cards/portraits and result-screen ANM layouts) are still represented by
+functional Rust menus over the original scene catalog, save files, replay
+files and config fields; setting `TH095_GROUP` and `TH095_SCENE` still
+launches a scene directly.
 
 ## Development
 

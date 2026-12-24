@@ -1341,7 +1341,7 @@ impl AnmManager {
         vm.drawn_text = Some(text);
         vm.drawn_text_color = color;
         vm.drawn_text_align = align;
-        vm.flags |= F_DRAW_ENABLED;
+        vm.flags |= F_VISIBLE | F_DRAW_ENABLED;
         true
     }
 

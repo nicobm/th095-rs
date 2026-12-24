@@ -10,8 +10,8 @@ use crate::core::background::Background;
 use crate::core::effect::PhotoEffectManager;
 use crate::core::enemy::{PHOTO_ENEMY_POOL_CAPACITY, PhotoEnemy, PhotoEnemyTimeline};
 use crate::core::input::{
-    AIM, DOWN, ENTER, InputBinding, LEFT, MENU, PAUSE, PHOTO, RIGHT, UP, poll_input_frame,
-    script_keys_mask,
+    AIM, ControllerButtonMapping, DOWN, ENTER, InputBinding, LEFT, MENU, PAUSE, PHOTO, RIGHT, UP,
+    poll_input_frame, script_keys_mask,
 };
 use crate::core::item::PhotoItemManager;
 use crate::core::player::PhotoPlayer;
@@ -19,16 +19,18 @@ use crate::core::scene::{SCENE_GROUP_COUNT, SCENE_DEFINITIONS, SceneDef, scene_g
 use crate::core::stage::PhotoStage;
 use crate::core::task::{PhotoTask, ReplayMode};
 use crate::core::world::PhotoWorld;
+use crate::formats::anm::AnmFile;
 use crate::formats::cfg::Config;
 use crate::formats::ecl::PhotoEclFile;
 use crate::formats::score::ResultSaveData;
 use crate::formats::replay::{
-    Replay, ReplayFileHeader, ReplayInputData, ReplayInputFrame, demo_path,
+    Replay, ReplayFileHeader, ReplayInputData, ReplayInputFrame,
 };
 use crate::formats::sht::PhotoSht;
 use crate::formats::std::StageData;
+use crate::core::anm::F_DRAW_ENABLED;
 use crate::joystick::Joystick;
-use crate::out::drawlist::{Blend, Recorder, Renderer, Rect};
+use crate::out::drawlist::{Blend, Recorder, Renderer, Rect, TextureData, TexId};
 use crate::pacer::{Pacer, Tick};
 use crate::platform::Keyboard;
 use crate::render::gfx::Gfx;
@@ -100,16 +102,85 @@ enum Screen {
     Result,
 }
 
+// `title.anm` script indices (TitleSharedAnm.hpp, TitleMenuAnm.hpp, OptionsAnm.hpp).
+const TITLE_VM_SCRIPT_COUNT: usize = 0x9a;
+const TITLE_DRAW_LAYER_FULL: u32 = 7;
+const TITLE_SCRIPT_LOGO: i32 = 0x19;
+const TITLE_SCRIPT_SUBTITLE: i32 = 0x1a;
+const TITLE_SCRIPT_COPYRIGHT: i32 = 0x1b;
+const TITLE_SCRIPT_GRAIN_TOP: i32 = 0x64;
+const TITLE_SCRIPT_GRAIN_BOTTOM: i32 = 0x65;
+const TITLE_SCRIPT_MAIN_BG_LEFT: i32 = 0x66;
+const TITLE_SCRIPT_MAIN_BG_RIGHT: i32 = 0x67;
+const TITLE_SCRIPT_SUBMENU_BG_LEFT: i32 = 0x68;
+const TITLE_SCRIPT_SUBMENU_BG_RIGHT: i32 = 0x69;
+const REPLAY_BROWSER_SCRIPT_HEADING: i32 = 0x1f;
+const REPLAY_BROWSER_SCRIPT_NAVIGATION_HINT: i32 = 0x47;
+const REPLAY_BROWSER_PAGE_COUNT: usize = 4;
+const REPLAY_BROWSER_ROWS_PER_PAGE: usize = 20;
+const REPLAY_NUMBERED_SLOT_COUNT: usize = 20;
+const REPLAY_BROWSER_SLOT_COUNT: usize = REPLAY_BROWSER_PAGE_COUNT * REPLAY_BROWSER_ROWS_PER_PAGE;
+const REPLAY_BROWSER_OPEN_FRAMES: u32 = 30;
+const REPLAY_BROWSER_ANM_DISMISS: i16 = 1;
+const SOUND_INVALID: i32 = 0x25;
+const HELP_SCRIPT_HEADING: i32 = 0x18;
+const HELP_SCRIPT_PAGE: i32 = 0x90;
+const HELP_SCRIPT_TOPIC_FIRST: i32 = 0x91;
+const HELP_PAGE_COUNT: usize = 9;
+const HELP_MENU_INPUT_DELAY_FRAMES: u32 = 20;
+const HELP_ANM_DISMISS: i16 = 1;
+const HELP_ANM_SELECT_TOPIC: i16 = 2;
+const HELP_ANM_DESELECT_TOPIC: i16 = 3;
+const TITLE_ANM_TEXTURE_MENU_CONTENT: usize = 13;
+const OPTIONS_SCRIPT_HEADING: i32 = 0x6a;
+const OPTIONS_SCRIPT_FIRST_ROW: i32 = 0x6b;
+const OPTIONS_SCRIPT_LAST_ROW: i32 = 0x81;
+const OPTIONS_ROW_COUNT: usize = 7;
+const OPTIONS_OPEN_FRAMES: u32 = 30;
+const TITLE_MENU_OPEN_FRAMES: u32 = 30;
+const TITLE_MENU_CHOICE_COUNT: usize = 6;
+
+const TITLE_ANM_BACKGROUND_FADE_OUT: i16 = 1;
+const TITLE_ANM_LOGO_RESTORE_MAIN_MENU: i16 = 2;
+const TITLE_ANM_LOGO_ENTER_SUBMENU: i16 = 3;
+const TITLE_MENU_ROW_DISMISS: i16 = 1;
+const TITLE_MENU_ROW_SELECT: i16 = 2;
+const TITLE_MENU_ROW_DESELECT: i16 = 3;
+const TITLE_VERSION_ANM_RESTORE_MAIN_MENU: i16 = 2;
+const TITLE_VERSION_ANM_DIM_IN_SUBMENU: i16 = 3;
+const OPTIONS_ANM_DISMISS: i16 = 1;
+const OPTIONS_ANM_SELECT_ROW: i16 = 2;
+const OPTIONS_ANM_DESELECT_ROW: i16 = 3;
+const OPTIONS_ANM_MODE_ACTIVE: i16 = 4;
+const OPTIONS_ANM_MODE_INACTIVE: i16 = 5;
+const OPTIONS_VOLUME_STEP: i32 = 5;
+const OPTIONS_SFX_PREVIEW_FRAMES: u32 = 40;
+const OPTIONS_JOYSTICK_BUTTON_COUNT: i16 = 32;
+const OPTIONS_ANM_SPRITE_ZERO: i32 = 0x66;
+
+// UI sound cue indices (`SoundIdx` in SoundPlayer.hpp).
+const SOUND_SELECT: i32 = 0x0a;
+const SOUND_BACK: i32 = 0x0b;
+const SOUND_MOVE_MENU: i32 = 0x0c;
+const SOUND_TAKE_PHOTO: i32 = 0x29;
+
 struct ReplayRecording {
     frames: Vec<ReplayInputFrame>,
     rng_seed: u16,
 }
 
 #[derive(Clone)]
-struct ReplayEntry {
+struct ReplaySlot {
+    name: String,
+    file: std::path::PathBuf,
+    input: ReplayInputData,
+}
+
+#[derive(Clone, Default)]
+struct MusicRoomEntry {
     path: String,
-    archive: bool,
-    label: String,
+    title: String,
+    descriptions: [String; 8],
 }
 
 struct Running {
@@ -135,14 +206,32 @@ struct Running {
     photo_loaded: Option<LoadedId>,
     title_loaded: Option<LoadedId>,
     title_v_loaded: Option<LoadedId>,
-    title_menu_vms: [u32; 18],
+    title_vms: [u32; TITLE_VM_SCRIPT_COUNT],
+    title_version_vm: u32,
     screen: Screen,
+    screen_timer: u32,
+    ui_timer: u32,
+    saved_title_selection: usize,
+    options_saved_windowed: u8,
+    options_binding: ControllerButtonMapping,
+    options_last_pad_button: i16,
+    pad: crate::core::input::PadState,
+    pending_apply_windowed: Option<u8>,
     menu_selection: usize,
     menu_group: usize,
     menu_scene: usize,
     result_cleared: bool,
-    replays: Vec<ReplayEntry>,
-    music_titles: Vec<(String, String)>,
+    replay_slots: Vec<Option<ReplaySlot>>,
+    replay_page: usize,
+    replay_row: usize,
+    replay_saved_selection: usize,
+    music_entries: Vec<MusicRoomEntry>,
+    music_description_vms: [u32; 8],
+    music_state: u8,
+    music_timer: u32,
+    help_state: u8,
+    help_timer: u32,
+    help_page_vm: u32,
     replay_recording: Option<ReplayRecording>,
     replay_playback: Option<Replay>,
     replay_frame: usize,
@@ -233,7 +322,9 @@ impl Running {
         } else {
             Screen::Title
         };
-        let music_titles = load_music_titles(&source);
+        let music_entries = load_music_entries(&source);
+        let mut input = InputBinding::default();
+        input.joystick_mapping = cfg.bindings[0];
         let mut running = Self {
             gfx,
             source,
@@ -242,7 +333,7 @@ impl Running {
             world,
             audio,
             recorder,
-            input: InputBinding::default(),
+            input,
             keyboard: Keyboard::new(),
             joystick: Joystick::new(),
             input_script,
@@ -257,14 +348,32 @@ impl Running {
             photo_loaded,
             title_loaded,
             title_v_loaded,
-            title_menu_vms: [0; 18],
+            title_vms: [0; TITLE_VM_SCRIPT_COUNT],
+            title_version_vm: 0,
             screen,
+            screen_timer: 0,
+            ui_timer: 0,
+            saved_title_selection: 0,
+            options_saved_windowed: cfg.windowed,
+            options_binding: cfg.bindings[0],
+            options_last_pad_button: OPTIONS_JOYSTICK_BUTTON_COUNT,
+            pad: crate::core::input::PadState::default(),
+            pending_apply_windowed: None,
             menu_selection: 0,
             menu_group: start_group,
             menu_scene: start_scene,
             result_cleared: false,
-            replays: Vec::new(),
-            music_titles,
+            replay_slots: vec![None; REPLAY_BROWSER_SLOT_COUNT],
+            replay_page: 0,
+            replay_row: 0,
+            replay_saved_selection: 0,
+            music_entries,
+            music_description_vms: [0; 8],
+            music_state: 0,
+            music_timer: 0,
+            help_state: 0,
+            help_timer: 0,
+            help_page_vm: 0,
             replay_recording: None,
             replay_playback: None,
             replay_frame: 0,
@@ -419,6 +528,7 @@ impl Running {
         let (mut pad, _) = self.joystick.poll();
         pad.x_threshold = i32::from(self.cfg.pad_x_axis);
         pad.y_threshold = i32::from(self.cfg.pad_y_axis);
+        self.pad = pad;
         let mut word = self.keyboard.word();
         if let Some((script, index)) = &mut self.input_script {
             word = script.get(*index).copied().unwrap_or(0);
@@ -427,10 +537,7 @@ impl Running {
         if !self.script_keys.is_empty() {
             word = script_keys_mask(&self.script_keys, self.frame);
         }
-        poll_input_frame(&mut self.input, word, &pad);
-        if self.input.pressed & PAUSE != 0 && self.settings.headless {
-            // Keep automated runs from waiting on the unimplemented menu.
-        }
+        poll_input_frame(&mut self.input, word, &self.pad);
     }
 
     fn add_hud(&mut self) {
@@ -482,59 +589,310 @@ impl Running {
         }
     }
 
+    fn title_vm(&self, script: i32) -> u32 {
+        usize::try_from(script)
+            .ok()
+            .and_then(|i| self.title_vms.get(i))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn store_title_vm(&mut self, script: i32, id: u32) {
+        if let Ok(i) = usize::try_from(script)
+            && let Some(slot) = self.title_vms.get_mut(i)
+        {
+            *slot = id;
+        }
+    }
+
+    fn create_title_vm(&mut self, script: i32, layer: u32) -> u32 {
+        let Some(loaded) = self.title_loaded else {
+            return 0;
+        };
+        let id = self.world.anm.create_vm_variant0(loaded, script, layer);
+        self.store_title_vm(script, id);
+        id
+    }
+
+    fn create_title_vm_at(&mut self, script: i32, pos: crate::core::types::Float3) -> u32 {
+        let Some(loaded) = self.title_loaded else {
+            return 0;
+        };
+        let id = self.world.anm.create_vm_at_screen(loaded, script, pos, 0);
+        self.store_title_vm(script, id);
+        id
+    }
+
+    fn create_version_badge(&mut self) -> u32 {
+        let Some(loaded) = self.title_v_loaded else {
+            return 0;
+        };
+        let id = self
+            .world
+            .anm
+            .create_vm_variant0(loaded, 0, TITLE_DRAW_LAYER_FULL);
+        self.title_version_vm = id;
+        id
+    }
+
+    fn set_title_interrupt(&mut self, script: i32, interrupt: i16) {
+        let id = self.title_vm(script);
+        if id != 0 {
+            self.world.anm.set_pending_interrupt(id, interrupt);
+        }
+    }
+
+    fn set_version_interrupt(&mut self, interrupt: i16) {
+        if self.title_version_vm != 0 {
+            self.world
+                .anm
+                .set_pending_interrupt(self.title_version_vm, interrupt);
+        }
+    }
+
+    /// `FrontEndController::Update`: keep each right-hand background sprite
+    /// aligned 512 pixels after its left-hand partner and copy its tint.
+    fn sync_title_backgrounds(&mut self) {
+        for (left_script, right_script) in [
+            (TITLE_SCRIPT_MAIN_BG_LEFT, TITLE_SCRIPT_MAIN_BG_RIGHT),
+            (TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_SCRIPT_SUBMENU_BG_RIGHT),
+        ] {
+            let left = self.title_vm(left_script);
+            let right = self.title_vm(right_script);
+            if left == 0 || right == 0 {
+                continue;
+            }
+            let Some(lvm) = self.world.anm.get_vm_mut(left) else {
+                continue;
+            };
+            let mut pos = lvm.position;
+            pos.x += 512.0;
+            let color = lvm.primary_color;
+            if let Some(rvm) = self.world.anm.get_vm_mut(right) {
+                rvm.position = pos;
+                rvm.primary_color = color;
+            }
+        }
+    }
+
+    fn create_title_scene_vms(&mut self) {
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_LOGO, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_SUBTITLE, TITLE_DRAW_LAYER_FULL);
+        self.create_version_badge();
+        self.create_title_vm(TITLE_SCRIPT_COPYRIGHT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_GRAIN_TOP, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_GRAIN_BOTTOM, TITLE_DRAW_LAYER_FULL);
+    }
+
+    fn create_title_menu_vms(&mut self) {
+        let pos = |choice: usize| {
+            crate::core::types::Float3::new(64.0, 130.0 + 38.0 * choice as f32, 0.0)
+        };
+        // Streak, dim-text and bright-text rows in the reference creation order.
+        for script in 0..TITLE_MENU_CHOICE_COUNT as i32 {
+            self.create_title_vm_at(script, pos(script as usize));
+        }
+        for choice in 0..TITLE_MENU_CHOICE_COUNT {
+            self.create_title_vm_at(12 + choice as i32, pos(choice));
+        }
+        for choice in 0..TITLE_MENU_CHOICE_COUNT {
+            self.create_title_vm_at(6 + choice as i32, pos(choice));
+        }
+    }
+
+    fn close_title_main_menu(&mut self) {
+        for script in 0..18 {
+            self.set_title_interrupt(script, TITLE_MENU_ROW_DISMISS);
+        }
+        self.set_title_interrupt(TITLE_SCRIPT_MAIN_BG_LEFT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.set_title_interrupt(TITLE_SCRIPT_MAIN_BG_RIGHT, TITLE_ANM_BACKGROUND_FADE_OUT);
+    }
+
     fn setup_title_anm(&mut self) {
         self.world.anm.clear_all_vms();
-        self.title_menu_vms = [0; 18];
-        if let Some(loaded) = self.title_loaded {
-            for script in [0x66, 0x67, 0x19, 0x1a, 0x1b, 0x64, 0x65] {
-                self.world
-                    .anm
-                    .create_vm_variant0(loaded, script, 0);
-            }
-            for choice in 0..6usize {
-                let y = 130.0 + 38.0 * choice as f32;
-                let position = crate::core::types::Float3::new(64.0, y, 0.0);
-                for group in 0..3usize {
-                    let script = (group * 6 + choice) as i32;
-                    self.title_menu_vms[script as usize] =
-                        self.world
-                            .anm
-                            .create_vm_at_screen(loaded, script, position, 0);
-                }
-            }
-        }
-        if let Some(loaded) = self.title_v_loaded {
-            self.world.anm.create_vm_variant0(loaded, 0, 0);
-        }
-        self.update_title_menu_selection();
+        self.title_vms = [0; TITLE_VM_SCRIPT_COUNT];
+        self.title_version_vm = 0;
+        self.create_title_scene_vms();
+        self.create_title_menu_vms();
+        self.options_binding = self.cfg.bindings[0];
     }
 
     fn setup_submenu_title_anm(&mut self) {
         self.world.anm.clear_all_vms();
-        self.title_menu_vms = [0; 18];
-        if let Some(loaded) = self.title_loaded {
-            for script in [0x66, 0x67, 0x19, 0x1a, 0x1b, 0x64, 0x65] {
-                self.world
-                    .anm
-                    .create_vm_variant0(loaded, script, 0);
-            }
-        }
-        if let Some(loaded) = self.title_v_loaded {
-            self.world.anm.create_vm_variant0(loaded, 0, 0);
-        }
+        self.title_vms = [0; TITLE_VM_SCRIPT_COUNT];
+        self.title_version_vm = 0;
+        self.create_title_scene_vms();
     }
 
     fn update_title_menu_selection(&mut self) {
-        for choice in 0..6usize {
-            let interrupt = if choice == self.menu_selection { 2 } else { 3 };
-            for group in 0..3usize {
-                let script = group * 6 + choice;
-                let id = self.title_menu_vms[script];
+        for choice in 0..TITLE_MENU_CHOICE_COUNT {
+            let interrupt = if choice == self.menu_selection {
+                TITLE_MENU_ROW_SELECT
+            } else {
+                TITLE_MENU_ROW_DESELECT
+            };
+            for group in 0..3i32 {
+                let script = group * 6 + choice as i32;
+                let id = self.title_vm(script);
                 if id != 0 {
                     self.world.anm.set_pending_interrupt(id, interrupt);
                 }
             }
         }
+    }
+
+    fn play_cue(&mut self, cue: i32) {
+        self.world.sound.queue_effect(cue, 0);
+    }
+
+    fn set_option_digit_sprite(&mut self, script: i32, digit: i32) {
+        let id = self.title_vm(script);
+        if id != 0 {
+            let _ = self
+                .world
+                .anm
+                .set_vm_sprite_by_id(id, OPTIONS_ANM_SPRITE_ZERO + digit);
+        }
+    }
+
+    fn set_option_draw_enabled(&mut self, script: i32, enabled: bool) {
+        let id = self.title_vm(script);
+        if id != 0 {
+            self.world
+                .anm
+                .set_vm_flag_by_id(id, F_DRAW_ENABLED, enabled);
+        }
+    }
+
+    fn update_options_binding_sprites(&mut self) {
+        let b = self.options_binding;
+        self.set_option_digit_sprite(0x72, b.photo_button as i32 / 10);
+        self.set_option_digit_sprite(0x73, b.photo_button as i32 % 10);
+        self.set_option_digit_sprite(0x74, b.aim_button as i32 / 10);
+        self.set_option_digit_sprite(0x75, b.aim_button as i32 % 10);
+        self.set_option_digit_sprite(0x76, b.menu_button as i32 / 10);
+        self.set_option_digit_sprite(0x77, b.menu_button as i32 % 10);
+    }
+
+    fn update_options_window_mode_sprites(&mut self) {
+        let (fullscreen_int, windowed_int) = if self.cfg.windowed == 0 {
+            (OPTIONS_ANM_MODE_ACTIVE, OPTIONS_ANM_MODE_INACTIVE)
+        } else {
+            (OPTIONS_ANM_MODE_INACTIVE, OPTIONS_ANM_MODE_ACTIVE)
+        };
+        self.set_title_interrupt(0x78, fullscreen_int);
+        self.set_title_interrupt(0x79, windowed_int);
+    }
+
+    fn update_options_volume_sprites(&mut self, bgm: bool, value: i32) {
+        let base = if bgm { 0x7a } else { 0x7e };
+        let hundreds = base;
+        let tens = base + 1;
+        let ones = base + 2;
+        if value >= 100 {
+            self.set_option_draw_enabled(hundreds, true);
+            self.set_option_digit_sprite(hundreds, (value / 100) % 10);
+        } else {
+            self.set_option_draw_enabled(hundreds, false);
+        }
+        if value >= 10 {
+            self.set_option_draw_enabled(tens, true);
+            self.set_option_digit_sprite(tens, (value / 10) % 10);
+        } else {
+            self.set_option_draw_enabled(tens, false);
+        }
+        self.set_option_digit_sprite(ones, value % 10);
+    }
+
+    fn update_options_selection_sprites(&mut self) {
+        let rows: [&[i32]; OPTIONS_ROW_COUNT] = [
+            &[0x6b, 0x72, 0x73],
+            &[0x6c, 0x74, 0x75],
+            &[0x6d, 0x76, 0x77],
+            &[0x6e, 0x78, 0x79],
+            &[0x6f, 0x7a, 0x7b, 0x7c, 0x7d],
+            &[0x70, 0x7e, 0x7f, 0x80, 0x81],
+            &[0x71],
+        ];
+        for (item, scripts) in rows.iter().enumerate() {
+            let interrupt = if item == self.menu_selection {
+                OPTIONS_ANM_SELECT_ROW
+            } else {
+                OPTIONS_ANM_DESELECT_ROW
+            };
+            for &script in *scripts {
+                self.set_title_interrupt(script, interrupt);
+            }
+        }
+    }
+
+    fn enter_options_menu(&mut self) {
+        if self.title_loaded.is_none() {
+            self.setup_submenu_title_anm();
+            self.screen = Screen::Options;
+            self.menu_selection = 0;
+            return;
+        }
+        self.saved_title_selection = self.menu_selection;
+        self.close_title_main_menu();
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_DIM_IN_SUBMENU);
+        self.create_title_vm(OPTIONS_SCRIPT_HEADING, TITLE_DRAW_LAYER_FULL);
+        for script in OPTIONS_SCRIPT_FIRST_ROW..=OPTIONS_SCRIPT_LAST_ROW {
+            self.create_title_vm(script, TITLE_DRAW_LAYER_FULL);
+        }
+        self.menu_selection = 0;
+        self.options_saved_windowed = self.cfg.windowed;
+        self.options_binding = self.cfg.bindings[0];
+        self.options_last_pad_button = OPTIONS_JOYSTICK_BUTTON_COUNT;
+        self.update_options_window_mode_sprites();
+        self.update_options_binding_sprites();
+        self.update_options_volume_sprites(true, i32::from(self.cfg.music_volume));
+        self.update_options_volume_sprites(false, i32::from(self.cfg.sfx_volume));
+        self.screen = Screen::Options;
+    }
+
+    fn finish_options_menu(&mut self) {
+        self.cfg.bindings[0] = self.options_binding;
+        self.input.joystick_mapping = self.options_binding;
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        for script in OPTIONS_SCRIPT_HEADING..=OPTIONS_SCRIPT_LAST_ROW {
+            self.set_title_interrupt(script, OPTIONS_ANM_DISMISS);
+        }
+        self.create_title_menu_vms();
+        self.menu_selection = self.saved_title_selection.min(TITLE_MENU_CHOICE_COUNT - 1);
+        self.screen = Screen::Title;
+        self.save_config_only();
+        if self.options_saved_windowed != self.cfg.windowed {
+            self.pending_apply_windowed = Some(self.cfg.windowed);
+        }
+    }
+
+    fn save_config_only(&mut self) {
+        if self.settings.is_tool_run() {
+            return;
+        }
+        let Some(dir) = self.save_dir.clone() else {
+            return;
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log::warn!("save dir {}: {e}", dir.display());
+            return;
+        }
+        let _ = std::fs::write(dir.join("th095.cfg"), self.cfg.to_bytes());
     }
 
     fn play_title_music(&mut self) {
@@ -698,68 +1056,123 @@ impl Running {
         self.audio.stop_bgm();
     }
 
-    fn refresh_replays(&mut self) {
-        let mut entries = Vec::new();
-        for index in 0..3usize {
-            let path = demo_path(index);
-            if let Some(raw) = self.source.read(&path)
-                && let Some(replay) = Replay::parse(&raw)
-            {
-                entries.push(ReplayEntry {
-                    path,
-                    archive: true,
-                    label: format!(
-                        "Demo {}  {}-{}  Score {:07}",
-                        index + 1,
-                        replay.input.scene_group + 1,
-                        replay.input.scene_index + 1,
-                        replay.input.score
-                    ),
+    fn refresh_replay_slots(&mut self) {
+        let mut slots: Vec<Option<ReplaySlot>> = vec![None; REPLAY_BROWSER_SLOT_COUNT];
+        let Some(dir) = self.save_dir.clone() else {
+            self.replay_slots = slots;
+            return;
+        };
+        let replay_dir = dir.join("replay");
+        for (index, slot) in slots
+            .iter_mut()
+            .enumerate()
+            .take(REPLAY_NUMBERED_SLOT_COUNT)
+        {
+            let name = format!("th95_{:02}.rpy", index + 1);
+            let file = replay_dir.join(&name);
+            let parsed = std::fs::read(&file)
+                .ok()
+                .and_then(|raw| Replay::parse(&raw));
+            if let Some(replay) = parsed {
+                *slot = Some(ReplaySlot {
+                    name,
+                    file,
+                    input: replay.input,
                 });
             }
         }
-        if let Some(dir) = self.save_dir.clone() {
-            let replay_dir = dir.join("replay");
-            if let Ok(read) = std::fs::read_dir(&replay_dir) {
-                let mut files: Vec<_> = read
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        p.extension()
-                            .and_then(|e| e.to_str())
-                            .is_some_and(|e| e.eq_ignore_ascii_case("rpy"))
-                    })
-                    .collect();
-                files.sort();
-                for path in files {
-                    let name = path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("replay")
-                        .to_owned();
-                    let parsed = std::fs::read(&path)
-                        .ok()
-                        .and_then(|raw| Replay::parse(&raw));
-                    let label = match parsed {
-                        Some(r) => format!(
-                            "{}  {}-{}  Score {:07}",
-                            name,
-                            r.input.scene_group + 1,
-                            r.input.scene_index + 1,
-                            r.input.score
-                        ),
-                        None => name,
-                    };
-                    entries.push(ReplayEntry {
-                        path: path.to_string_lossy().into_owned(),
-                        archive: false,
-                        label,
+        if let Ok(read) = std::fs::read_dir(&replay_dir) {
+            let mut files: Vec<_> = read
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name.len() == 15
+                        && name.starts_with("th95_ud")
+                        && name.ends_with(".rpy")
+                    {
+                        Some((name, entry.path()))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            files.sort_by(|a, b| a.0.cmp(&b.0));
+            for (offset, (name, file)) in files.into_iter().enumerate() {
+                let slot = REPLAY_NUMBERED_SLOT_COUNT + offset;
+                if slot >= REPLAY_BROWSER_SLOT_COUNT {
+                    break;
+                }
+                let parsed = std::fs::read(&file)
+                    .ok()
+                    .and_then(|raw| Replay::parse(&raw));
+                if let Some(replay) = parsed {
+                    slots[slot] = Some(ReplaySlot {
+                        name,
+                        file,
+                        input: replay.input,
                     });
                 }
             }
         }
-        self.replays = entries;
+        self.replay_slots = slots;
+    }
+
+    fn enter_replay_browser(&mut self) {
+        self.saved_title_selection = self.menu_selection;
+        if self.title_loaded.is_none() {
+            self.refresh_replay_slots();
+            self.setup_submenu_title_anm();
+            self.screen = Screen::Replay;
+            self.menu_selection = 0;
+            return;
+        }
+        self.refresh_replay_slots();
+        self.close_title_main_menu();
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_DIM_IN_SUBMENU);
+        self.create_title_vm(REPLAY_BROWSER_SCRIPT_HEADING, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(REPLAY_BROWSER_SCRIPT_NAVIGATION_HINT, TITLE_DRAW_LAYER_FULL);
         self.menu_selection = 0;
+        self.replay_page = (self.replay_saved_selection / REPLAY_BROWSER_ROWS_PER_PAGE)
+            % REPLAY_BROWSER_PAGE_COUNT;
+        self.replay_row = self.replay_saved_selection % REPLAY_BROWSER_ROWS_PER_PAGE;
+        self.screen = Screen::Replay;
+    }
+
+    fn reenter_replay_browser(&mut self) {
+        let saved_title = self.saved_title_selection;
+        self.setup_title_anm();
+        self.menu_selection = saved_title.min(TITLE_MENU_CHOICE_COUNT - 1);
+        self.enter_replay_browser();
+    }
+
+    fn exit_replay_browser(&mut self) {
+        self.play_cue(SOUND_BACK);
+        self.set_title_interrupt(
+            REPLAY_BROWSER_SCRIPT_HEADING,
+            REPLAY_BROWSER_ANM_DISMISS,
+        );
+        self.set_title_interrupt(
+            REPLAY_BROWSER_SCRIPT_NAVIGATION_HINT,
+            REPLAY_BROWSER_ANM_DISMISS,
+        );
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.create_title_menu_vms();
+        self.menu_selection = self
+            .saved_title_selection
+            .min(TITLE_MENU_CHOICE_COUNT - 1);
+        self.screen = Screen::Title;
     }
 
     fn return_to_title(&mut self) {
@@ -811,19 +1224,42 @@ impl Running {
     }
 
     fn step_title(&mut self) {
-        let count = 6;
+        if self.title_loaded.is_some() {
+            if self.screen_timer < TITLE_MENU_OPEN_FRAMES {
+                return;
+            }
+            if self.screen_timer == TITLE_MENU_OPEN_FRAMES {
+                self.update_title_menu_selection();
+            }
+        }
+        let previous = self.menu_selection;
         if self.menu_nav() & UP != 0 {
-            self.menu_selection = (self.menu_selection + count - 1) % count;
-            self.update_title_menu_selection();
+            self.menu_selection =
+                (self.menu_selection + TITLE_MENU_CHOICE_COUNT - 1) % TITLE_MENU_CHOICE_COUNT;
         }
         if self.menu_nav() & DOWN != 0 {
-            self.menu_selection = (self.menu_selection + 1) % count;
+            self.menu_selection = (self.menu_selection + 1) % TITLE_MENU_CHOICE_COUNT;
+        }
+        if previous != self.menu_selection {
+            self.play_cue(SOUND_MOVE_MENU);
             self.update_title_menu_selection();
         }
         if self.menu_confirm() {
+            self.play_cue(SOUND_SELECT);
             match self.menu_selection {
                 0 => {
-                    self.setup_submenu_title_anm();
+                    self.saved_title_selection = self.menu_selection;
+                    if self.title_loaded.is_some() {
+                        self.close_title_main_menu();
+                        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+                        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+                        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_ENTER_SUBMENU);
+                        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_ENTER_SUBMENU);
+                        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_ENTER_SUBMENU);
+                        self.set_version_interrupt(TITLE_VERSION_ANM_DIM_IN_SUBMENU);
+                    } else {
+                        self.setup_submenu_title_anm();
+                    }
                     self.screen = Screen::SceneSelect;
                     self.menu_selection = 0;
                     let group = self.menu_group.min(SCENE_GROUP_COUNT - 1);
@@ -831,33 +1267,188 @@ impl Running {
                     self.menu_group = group;
                     self.menu_scene = self.menu_scene.min(max_scene);
                 }
-                1 => {
-                    self.refresh_replays();
-                    self.setup_submenu_title_anm();
-                    self.screen = Screen::Replay;
-                }
-                2 => {
-                    self.setup_submenu_title_anm();
-                    self.screen = Screen::MusicRoom;
-                    self.menu_selection = 0;
-                }
-                3 => {
-                    self.setup_submenu_title_anm();
-                    self.screen = Screen::Options;
-                    self.menu_selection = 0;
-                }
-                4 => {
-                    self.setup_submenu_title_anm();
-                    self.screen = Screen::Help;
-                    self.menu_selection = 0;
-                }
+                1 => self.enter_replay_browser(),
+                2 => self.enter_music_room(),
+                3 => self.enter_options_menu(),
+                4 => self.enter_help_menu(),
                 5 => self.quit = true,
                 _ => {}
+            }
+            return;
+        }
+        if self.input.pressed & (MENU | AIM) != 0 {
+            self.play_cue(SOUND_BACK);
+            if self.menu_selection == 5 {
+                self.quit = true;
+            } else {
+                self.menu_selection = 5;
+                self.update_title_menu_selection();
             }
         }
     }
 
+    fn enter_music_room(&mut self) {
+        self.saved_title_selection = self.menu_selection;
+        if self.title_loaded.is_none() {
+            self.setup_submenu_title_anm();
+            self.screen = Screen::MusicRoom;
+            self.menu_selection = 0;
+            return;
+        }
+        self.close_title_main_menu();
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(0x17, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_DIM_IN_SUBMENU);
+
+        self.music_description_vms = [0; 8];
+        for index in 0..self.music_entries.len().min(0x8f - 0x83 + 1) {
+            self.create_title_vm(0x83 + index as i32, TITLE_DRAW_LAYER_FULL);
+        }
+        if let Some(text_loaded) = self.world.text_anm {
+            for line in 0..8usize {
+                self.music_description_vms[line] = self
+                    .world
+                    .anm
+                    .create_vm_variant0(text_loaded, 1 + line as i32, TITLE_DRAW_LAYER_FULL);
+            }
+        }
+        self.menu_selection = 0;
+        self.music_state = 1;
+        self.music_timer = 0;
+        self.screen = Screen::MusicRoom;
+    }
+
+    fn exit_music_room(&mut self) {
+        let track_count = self.music_entries.len();
+        for index in 0..track_count.min(0x8f - 0x83 + 1) {
+            self.set_title_interrupt(0x83 + index as i32, 1);
+        }
+        for line in 0..8usize {
+            let id = self.music_description_vms[line];
+            if id != 0 {
+                self.world.anm.set_pending_interrupt(id, 1);
+            }
+        }
+        self.play_cue(SOUND_BACK);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(0x17, 1);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.create_title_menu_vms();
+        self.menu_selection = self
+            .saved_title_selection
+            .min(TITLE_MENU_CHOICE_COUNT - 1);
+        self.music_state = 0;
+        self.music_timer = 0;
+        self.screen = Screen::Title;
+        self.play_title_music();
+    }
+
+    fn update_music_track_selection(&mut self) {
+        let track_count = self.music_entries.len().min(0x8f - 0x83 + 1);
+        for index in 0..track_count {
+            let id = self.title_vm(0x83 + index as i32);
+            if id == 0 {
+                continue;
+            }
+            let interrupt = if index != self.menu_selection { 3 } else { 2 };
+            self.world.anm.set_pending_interrupt(id, interrupt);
+        }
+    }
+
     fn step_music_room(&mut self) {
+        if self.title_loaded.is_none() {
+            self.step_music_room_fallback();
+            return;
+        }
+        let track_count = self.music_entries.len().min(0x8f - 0x83 + 1);
+        if track_count == 0 {
+            if self.input.pressed & (MENU | AIM | ENTER | PHOTO) != 0 {
+                self.exit_music_room();
+            }
+            return;
+        }
+        if self.menu_selection >= track_count {
+            self.menu_selection = track_count - 1;
+        }
+        match self.music_state {
+            1 => {
+                if self.music_timer >= 2 && self.music_timer.is_multiple_of(2) {
+                    let line = ((self.music_timer - 2) / 2) as usize;
+                    if line < track_count {
+                        let title = self.music_entries[line].title.clone();
+                        let id = self.title_vm(0x83 + line as i32);
+                        if id != 0 {
+                            self.world
+                                .anm
+                                .set_vm_text_by_id(id, 0x00df_dfff, &title, 1);
+                            let interrupt = if line == self.menu_selection { 2 } else { 3 };
+                            self.world.anm.set_pending_interrupt(id, interrupt);
+                        }
+                    }
+                }
+                if self.music_timer >= 30 {
+                    self.music_state = 2;
+                    self.music_timer = 0;
+                }
+            }
+            2 => {
+                if (10..26).contains(&self.music_timer)
+                    && self.music_timer.is_multiple_of(2)
+                {
+                    let line = ((self.music_timer - 10) / 2) as usize;
+                    if line < 8 {
+                        let desc = self.music_entries[self.menu_selection].descriptions[line].clone();
+                        let id = self.music_description_vms[line];
+                        if id != 0 {
+                            self.world
+                                .anm
+                                .set_vm_text_by_id(id, 0x00df_dfff, &desc, 1);
+                            self.world.anm.set_pending_interrupt(id, 2);
+                        }
+                    }
+                }
+                let previous = self.menu_selection;
+                if self.menu_nav() & UP != 0 {
+                    self.menu_selection = (self.menu_selection + track_count - 1) % track_count;
+                }
+                if self.menu_nav() & DOWN != 0 {
+                    self.menu_selection = (self.menu_selection + 1) % track_count;
+                }
+                if previous != self.menu_selection {
+                    self.play_cue(SOUND_MOVE_MENU);
+                    self.update_music_track_selection();
+                }
+                if self.input.pressed & (ENTER | PHOTO) != 0 {
+                    for line in 0..8usize {
+                        let id = self.music_description_vms[line];
+                        if id != 0 {
+                            self.world.anm.set_pending_interrupt(id, 3);
+                        }
+                    }
+                    self.music_timer = 0;
+                    let path = self.music_entries[self.menu_selection].path.clone();
+                    self.audio.play_bgm_name(&path);
+                } else if self.input.pressed & (MENU | AIM) != 0 {
+                    self.exit_music_room();
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.music_timer = self.music_timer.wrapping_add(1);
+    }
+
+    fn step_music_room_fallback(&mut self) {
         let tracks = self.audio.track_names();
         if tracks.is_empty() {
             if self.menu_cancel() || self.menu_confirm() {
@@ -890,32 +1481,53 @@ impl Running {
     }
 
     fn step_replay_browser(&mut self) {
-        if self.menu_cancel() {
-            self.setup_title_anm();
-            self.screen = Screen::Title;
-            self.menu_selection = 0;
+        if self.title_loaded.is_none() {
+            self.step_replay_browser_fallback();
             return;
         }
-        if self.replays.is_empty() {
+        if self.screen_timer < REPLAY_BROWSER_OPEN_FRAMES {
             return;
         }
+        let previous_page = self.replay_page;
+        if self.menu_nav() & LEFT != 0 {
+            self.replay_page =
+                (self.replay_page + REPLAY_BROWSER_PAGE_COUNT - 1) % REPLAY_BROWSER_PAGE_COUNT;
+        }
+        if self.menu_nav() & RIGHT != 0 {
+            self.replay_page = (self.replay_page + 1) % REPLAY_BROWSER_PAGE_COUNT;
+        }
+        if previous_page != self.replay_page {
+            self.play_cue(SOUND_MOVE_MENU);
+        }
+        let previous_row = self.replay_row;
         if self.menu_nav() & UP != 0 {
-            self.menu_selection = (self.menu_selection + self.replays.len() - 1)
-                % self.replays.len();
+            self.replay_row =
+                (self.replay_row + REPLAY_BROWSER_ROWS_PER_PAGE - 1)
+                    % REPLAY_BROWSER_ROWS_PER_PAGE;
         }
         if self.menu_nav() & DOWN != 0 {
-            self.menu_selection = (self.menu_selection + 1) % self.replays.len();
+            self.replay_row = (self.replay_row + 1) % REPLAY_BROWSER_ROWS_PER_PAGE;
         }
-        if self.menu_confirm() && self.menu_selection < self.replays.len() {
-            let entry = self.replays[self.menu_selection].clone();
-            let raw = if entry.archive {
-                self.source.read(&entry.path)
-            } else {
-                std::fs::read(&entry.path).ok()
-            };
-            let Some(replay) = raw.and_then(|bytes| Replay::parse(&bytes)) else {
+        if previous_row != self.replay_row {
+            self.play_cue(SOUND_MOVE_MENU);
+        }
+        if self.input.pressed & (ENTER | PHOTO) != 0 {
+            let index = self.replay_page * REPLAY_BROWSER_ROWS_PER_PAGE + self.replay_row;
+            let Some(slot) = self.replay_slots.get(index).cloned().flatten() else {
+                self.play_cue(SOUND_INVALID);
                 return;
             };
+            let Some(raw) = std::fs::read(&slot.file).ok() else {
+                self.play_cue(SOUND_INVALID);
+                return;
+            };
+            let Some(replay) = Replay::parse(&raw) else {
+                self.play_cue(SOUND_INVALID);
+                return;
+            };
+            self.play_cue(SOUND_SELECT);
+            self.replay_saved_selection = index;
+            self.screen_timer = 0;
             let scene_index = SCENE_DEFINITIONS
                 .iter()
                 .position(|d| {
@@ -925,15 +1537,263 @@ impl Running {
                 })
                 .unwrap_or(0);
             self.start_scene_index_with_replay(scene_index, Some(replay));
+        } else if self.input.pressed & (MENU | AIM) != 0 {
+            self.exit_replay_browser();
         }
     }
 
-    fn step_help(&mut self) {
-        if self.menu_cancel() || self.menu_confirm() {
+    fn step_replay_browser_fallback(&mut self) {
+        if self.menu_cancel() {
             self.setup_title_anm();
             self.screen = Screen::Title;
             self.menu_selection = 0;
+            return;
         }
+        let available: Vec<usize> = self
+            .replay_slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| s.as_ref().map(|_| i))
+            .collect();
+        if available.is_empty() {
+            return;
+        }
+        if self.menu_selection >= available.len() {
+            self.menu_selection = 0;
+        }
+        if self.menu_nav() & UP != 0 {
+            self.menu_selection = (self.menu_selection + available.len() - 1) % available.len();
+        }
+        if self.menu_nav() & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % available.len();
+        }
+        if self.menu_confirm() {
+            let slot = available[self.menu_selection];
+            if let Some(entry) = self.replay_slots[slot].clone()
+                && let Some(replay) = std::fs::read(&entry.file)
+                    .ok()
+                    .and_then(|raw| Replay::parse(&raw))
+            {
+                self.replay_saved_selection = slot;
+                let scene_index = SCENE_DEFINITIONS
+                    .iter()
+                    .position(|d| {
+                        d.score_entry_index == replay.input.score_entry_index as usize
+                            || (d.group as i8 == replay.input.scene_group
+                                && d.scene as i8 == replay.input.scene_index)
+                    })
+                    .unwrap_or(0);
+                self.start_scene_index_with_replay(scene_index, Some(replay));
+            }
+        }
+    }
+
+    fn help_page_texture(&self) -> Option<TexId> {
+        let loaded = self.title_loaded?;
+        self.world
+            .anm
+            .loaded(loaded)?
+            .textures
+            .get(TITLE_ANM_TEXTURE_MENU_CONTENT)
+            .copied()
+    }
+
+    fn set_help_page_texture(&mut self, rgba: Vec<u8>, width: u32, height: u32) {
+        let Some(texture) = self.help_page_texture() else {
+            return;
+        };
+        self.recorder.set_texture(
+            texture,
+            TextureData {
+                width,
+                height,
+                rgba: rgba.into(),
+                label: Some("help page".into()),
+            },
+        );
+    }
+
+    fn clear_help_page_texture(&mut self) {
+        self.set_help_page_texture(vec![0u8; 512 * 512 * 4], 512, 512);
+    }
+
+    fn load_help_page(&mut self, page: usize) -> bool {
+        let path = format!("help_{page:02}.anm");
+        let Some(raw) = self.source.read(&path) else {
+            log::warn!("missing help page {path}");
+            return false;
+        };
+        let Ok(anm) = AnmFile::parse(raw) else {
+            return false;
+        };
+        let Ok(mut textures) = anm.textures() else {
+            return false;
+        };
+        let Some(texture) = textures.drain(..).flatten().next() else {
+            return false;
+        };
+        self.set_help_page_texture(texture.rgba, texture.width, texture.height);
+        true
+    }
+
+    fn update_help_topic_selection(&mut self) {
+        for index in 0..HELP_PAGE_COUNT {
+            let interrupt = if index == self.menu_selection {
+                HELP_ANM_SELECT_TOPIC
+            } else {
+                HELP_ANM_DESELECT_TOPIC
+            };
+            self.set_title_interrupt(HELP_SCRIPT_TOPIC_FIRST + index as i32, interrupt);
+        }
+    }
+
+    fn create_help_topic_vms(&mut self) {
+        for index in 0..HELP_PAGE_COUNT {
+            self.create_title_vm(HELP_SCRIPT_TOPIC_FIRST + index as i32, TITLE_DRAW_LAYER_FULL);
+            let interrupt = if index == self.menu_selection {
+                HELP_ANM_SELECT_TOPIC
+            } else {
+                HELP_ANM_DESELECT_TOPIC
+            };
+            self.set_title_interrupt(HELP_SCRIPT_TOPIC_FIRST + index as i32, interrupt);
+        }
+    }
+
+    fn enter_help_menu(&mut self) {
+        self.saved_title_selection = self.menu_selection;
+        if self.title_loaded.is_none() {
+            self.setup_submenu_title_anm();
+            self.screen = Screen::Help;
+            self.menu_selection = 0;
+            return;
+        }
+        self.close_title_main_menu();
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(HELP_SCRIPT_HEADING, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_ENTER_SUBMENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_DIM_IN_SUBMENU);
+        self.clear_help_page_texture();
+        self.menu_selection = 0;
+        self.create_help_topic_vms();
+        self.help_page_vm = 0;
+        self.help_state = 1;
+        self.help_timer = 0;
+        self.screen = Screen::Help;
+    }
+
+    fn exit_help_menu(&mut self) {
+        self.play_cue(SOUND_BACK);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_LEFT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBMENU_BG_RIGHT, TITLE_ANM_BACKGROUND_FADE_OUT);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_LEFT, TITLE_DRAW_LAYER_FULL);
+        self.create_title_vm(TITLE_SCRIPT_MAIN_BG_RIGHT, TITLE_DRAW_LAYER_FULL);
+        self.set_title_interrupt(HELP_SCRIPT_HEADING, HELP_ANM_DISMISS);
+        self.set_title_interrupt(TITLE_SCRIPT_LOGO, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_SUBTITLE, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        self.set_version_interrupt(TITLE_VERSION_ANM_RESTORE_MAIN_MENU);
+        self.set_title_interrupt(TITLE_SCRIPT_COPYRIGHT, TITLE_ANM_LOGO_RESTORE_MAIN_MENU);
+        for index in 0..HELP_PAGE_COUNT {
+            self.set_title_interrupt(HELP_SCRIPT_TOPIC_FIRST + index as i32, HELP_ANM_DISMISS);
+        }
+        if self.help_page_vm != 0 {
+            self.world
+                .anm
+                .set_pending_interrupt(self.help_page_vm, HELP_ANM_DISMISS);
+            self.help_page_vm = 0;
+        }
+        self.create_title_menu_vms();
+        self.menu_selection = self
+            .saved_title_selection
+            .min(TITLE_MENU_CHOICE_COUNT - 1);
+        self.help_state = 0;
+        self.help_timer = 0;
+        self.screen = Screen::Title;
+    }
+
+    fn open_help_page(&mut self) {
+        self.play_cue(SOUND_SELECT);
+        for index in 0..HELP_PAGE_COUNT {
+            self.set_title_interrupt(HELP_SCRIPT_TOPIC_FIRST + index as i32, HELP_ANM_DISMISS);
+        }
+        if self.help_page_vm != 0 {
+            self.world
+                .anm
+                .set_pending_interrupt(self.help_page_vm, HELP_ANM_DISMISS);
+        }
+        self.load_help_page(self.menu_selection);
+        self.help_page_vm = self.create_title_vm(HELP_SCRIPT_PAGE, TITLE_DRAW_LAYER_FULL);
+        self.help_state = 2;
+        self.help_timer = 0;
+    }
+
+    fn return_help_to_page_select(&mut self) {
+        self.play_cue(SOUND_BACK);
+        if self.help_page_vm != 0 {
+            self.world
+                .anm
+                .set_pending_interrupt(self.help_page_vm, HELP_ANM_DISMISS);
+            self.help_page_vm = 0;
+        }
+        self.create_help_topic_vms();
+        self.help_state = 1;
+        self.help_timer = 0;
+    }
+
+    fn step_help(&mut self) {
+        if self.title_loaded.is_none() {
+            if self.menu_cancel() || self.menu_confirm() {
+                self.setup_title_anm();
+                self.screen = Screen::Title;
+                self.menu_selection = 0;
+            }
+            return;
+        }
+        match self.help_state {
+            1 => {
+                if self.help_timer >= HELP_MENU_INPUT_DELAY_FRAMES {
+                    let previous = self.menu_selection;
+                    if self.menu_nav() & UP != 0 {
+                        self.menu_selection =
+                            (self.menu_selection + HELP_PAGE_COUNT - 1) % HELP_PAGE_COUNT;
+                    }
+                    if self.menu_nav() & DOWN != 0 {
+                        self.menu_selection = (self.menu_selection + 1) % HELP_PAGE_COUNT;
+                    }
+                    if previous != self.menu_selection {
+                        self.play_cue(SOUND_MOVE_MENU);
+                        self.update_help_topic_selection();
+                    }
+                    if self.input.pressed & (ENTER | PHOTO) != 0 {
+                        self.open_help_page();
+                    } else if self.input.pressed & (MENU | AIM) != 0 {
+                        self.exit_help_menu();
+                        return;
+                    }
+                }
+            }
+            2 => {
+                if self.help_timer >= HELP_MENU_INPUT_DELAY_FRAMES {
+                    if self.input.pressed & RIGHT != 0
+                        && self.menu_selection < HELP_PAGE_COUNT - 1
+                    {
+                        self.play_cue(SOUND_TAKE_PHOTO);
+                        self.menu_selection += 1;
+                        self.open_help_page();
+                    } else if self.input.pressed & LEFT != 0 && self.menu_selection > 0 {
+                        self.play_cue(SOUND_TAKE_PHOTO);
+                        self.menu_selection -= 1;
+                        self.open_help_page();
+                    } else if self.input.pressed & (ENTER | PHOTO | MENU | AIM) != 0 {
+                        self.return_help_to_page_select();
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.help_timer = self.help_timer.wrapping_add(1);
     }
 
     fn step_scene_select(&mut self) {
@@ -978,6 +1838,149 @@ impl Running {
     }
 
     fn step_options(&mut self) {
+        if self.title_loaded.is_none() {
+            self.step_options_fallback();
+            return;
+        }
+        if self.screen_timer < OPTIONS_OPEN_FRAMES {
+            return;
+        }
+        if self.screen_timer == OPTIONS_OPEN_FRAMES {
+            self.update_options_selection_sprites();
+        }
+
+        let previous = self.menu_selection;
+        if self.input.pressed & UP != 0 {
+            self.menu_selection =
+                (self.menu_selection + OPTIONS_ROW_COUNT - 1) % OPTIONS_ROW_COUNT;
+        }
+        if self.input.pressed & DOWN != 0 {
+            self.menu_selection = (self.menu_selection + 1) % OPTIONS_ROW_COUNT;
+        }
+        if previous != self.menu_selection {
+            self.play_cue(SOUND_MOVE_MENU);
+            self.update_options_selection_sprites();
+        } else {
+            let left = self.menu_nav() & LEFT != 0;
+            let right = self.menu_nav() & RIGHT != 0;
+            if left || right {
+                if left {
+                    match self.menu_selection {
+                        3 => {
+                            self.cfg.windowed = 1 - self.cfg.windowed;
+                            self.update_options_window_mode_sprites();
+                        }
+                        4 => {
+                            let v = i32::from(self.cfg.music_volume);
+                            self.cfg.music_volume = (v - OPTIONS_VOLUME_STEP).clamp(0, 100) as i8;
+                            self.update_options_volume_sprites(true, i32::from(self.cfg.music_volume));
+                        }
+                        5 => {
+                            let v = i32::from(self.cfg.sfx_volume);
+                            self.cfg.sfx_volume = (v - OPTIONS_VOLUME_STEP).clamp(0, 100) as i8;
+                            self.update_options_volume_sprites(false, i32::from(self.cfg.sfx_volume));
+                        }
+                        _ => {}
+                    }
+                }
+                if right {
+                    match self.menu_selection {
+                        3 => {
+                            self.cfg.windowed = 1 - self.cfg.windowed;
+                            self.update_options_window_mode_sprites();
+                        }
+                        4 => {
+                            let v = i32::from(self.cfg.music_volume);
+                            self.cfg.music_volume = (v + OPTIONS_VOLUME_STEP).clamp(0, 100) as i8;
+                            self.update_options_volume_sprites(true, i32::from(self.cfg.music_volume));
+                        }
+                        5 => {
+                            let v = i32::from(self.cfg.sfx_volume);
+                            self.cfg.sfx_volume = (v + OPTIONS_VOLUME_STEP).clamp(0, 100) as i8;
+                            self.update_options_volume_sprites(false, i32::from(self.cfg.sfx_volume));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            self.audio.set_bgm_volume(i32::from(self.cfg.music_volume));
+            self.audio.set_sfx_volume(i32::from(self.cfg.sfx_volume));
+            if self.menu_selection == 5
+                && self
+                    .ui_timer
+                    .is_multiple_of(OPTIONS_SFX_PREVIEW_FRAMES)
+            {
+                self.play_cue(SOUND_TAKE_PHOTO);
+            }
+
+            let joystick_button = if self.pad.buttons != 0 {
+                self.pad.buttons.trailing_zeros() as i16
+            } else {
+                OPTIONS_JOYSTICK_BUTTON_COUNT
+            };
+            if joystick_button < OPTIONS_JOYSTICK_BUTTON_COUNT
+                && self.options_last_pad_button != joystick_button
+            {
+                match self.menu_selection {
+                    0 => {
+                        self.play_cue(SOUND_SELECT);
+                        let b = &mut self.options_binding;
+                        if b.menu_button == joystick_button {
+                            b.menu_button = b.photo_button;
+                        }
+                        if b.aim_button == joystick_button {
+                            b.aim_button = b.photo_button;
+                        }
+                        b.photo_button = joystick_button;
+                        self.update_options_binding_sprites();
+                    }
+                    1 => {
+                        self.play_cue(SOUND_SELECT);
+                        let b = &mut self.options_binding;
+                        if b.menu_button == joystick_button {
+                            b.menu_button = b.aim_button;
+                        }
+                        if b.photo_button == joystick_button {
+                            b.photo_button = b.aim_button;
+                        }
+                        b.aim_button = joystick_button;
+                        self.update_options_binding_sprites();
+                    }
+                    2 => {
+                        self.play_cue(SOUND_SELECT);
+                        let b = &mut self.options_binding;
+                        if b.aim_button == joystick_button {
+                            b.aim_button = b.menu_button;
+                        }
+                        if b.photo_button == joystick_button {
+                            b.photo_button = b.menu_button;
+                        }
+                        b.menu_button = joystick_button;
+                        self.update_options_binding_sprites();
+                    }
+                    _ => {}
+                }
+            }
+            self.options_last_pad_button = joystick_button;
+
+            if self.menu_confirm() {
+                if self.menu_selection == 6 {
+                    self.play_cue(SOUND_BACK);
+                    self.finish_options_menu();
+                }
+                return;
+            }
+            if self.menu_cancel() {
+                self.play_cue(SOUND_BACK);
+                if self.menu_selection == 6 {
+                    self.finish_options_menu();
+                }
+            }
+        }
+    }
+
+    fn step_options_fallback(&mut self) {
         let items = 3;
         if self.menu_nav() & UP != 0 {
             self.menu_selection = (self.menu_selection + items - 1) % items;
@@ -1171,22 +2174,19 @@ impl Running {
         );
     }
 
+    fn draw_title_layers(&mut self) {
+        self.recorder.begin_frame();
+        let bg = [0, 0, 0, 255];
+        self.recorder.clear_color = bg;
+        self.recorder.clear(Rect::FULL, bg);
+        for layer in 0..9 {
+            self.world.anm.draw_layer(layer, &mut self.recorder);
+        }
+    }
+
     fn draw_title_menu(&mut self) {
         if self.title_loaded.is_some() {
-            self.recorder.begin_frame();
-            let bg = [0, 0, 0, 255];
-            self.recorder.clear_color = bg;
-            self.recorder.clear(Rect::FULL, bg);
-            for layer in 0..9 {
-                self.world.anm.draw_layer(layer, &mut self.recorder);
-            }
-            self.recorder.draw_text(
-                64.0,
-                452.0,
-                "Up/Down: select   Enter/Z: confirm",
-                Self::bgra(0xb0a890, 210),
-                0.75,
-            );
+            self.draw_title_layers();
             return;
         }
         self.draw_menu_theme();
@@ -1286,6 +2286,10 @@ impl Running {
     }
 
     fn draw_options_menu(&mut self) {
+        if self.title_loaded.is_some() {
+            self.draw_title_layers();
+            return;
+        }
         self.draw_menu_backdrop();
         self.push_centered(95.0, "OPTIONS", 0xffe9b0, 255, 1.5);
         let entries = [
@@ -1389,6 +2393,10 @@ impl Running {
     }
 
     fn draw_music_room_menu(&mut self) {
+        if self.title_loaded.is_some() {
+            self.draw_title_layers();
+            return;
+        }
         self.draw_menu_backdrop();
         self.push_centered(62.0, "MUSIC ROOM", 0xffe9b0, 255, 1.45);
         let tracks = self.audio.track_names();
@@ -1398,10 +2406,10 @@ impl Running {
             for (i, track) in tracks.iter().enumerate() {
                 let selected = i == self.menu_selection;
                 let title = self
-                    .music_titles
+                    .music_entries
                     .iter()
-                    .find(|(path, _)| path.ends_with(track) || track.ends_with(path))
-                    .map(|(_, title)| title.as_str())
+                    .find(|entry| entry.path.ends_with(track) || track.ends_with(&entry.path))
+                    .map(|entry| entry.title.as_str())
                     .unwrap_or(track.as_str());
                 let text = format!(
                     "{}{:02}. {}  [{}]",
@@ -1429,23 +2437,106 @@ impl Running {
     }
 
     fn draw_replay_menu(&mut self) {
+        if self.title_loaded.is_some() {
+            self.world.ascii.strings.clear();
+            for row in 0..REPLAY_BROWSER_ROWS_PER_PAGE {
+                let index = self.replay_page * REPLAY_BROWSER_ROWS_PER_PAGE + row;
+                let selected = row == self.replay_row;
+                self.world.ascii.color = if selected {
+                    0xffff_ffff
+                } else {
+                    0xff40_4040
+                };
+                let text = match self.replay_slots.get(index).and_then(|slot| slot.as_ref()) {
+                    Some(slot) => {
+                        let input = &slot.input;
+                        let level = if input.scene_group == 10 {
+                            "EX".to_owned()
+                        } else {
+                            format!("{:2}", input.scene_group + 1)
+                        };
+                        let scene = format!("{}", input.scene_index + 1);
+                        let date = replay_timestamp_text(input.timestamp);
+                        let replay_name = replay_name_text(&input.replay_name);
+                        let score = input.score;
+                        let slow = input.slow_rate;
+                        if self.replay_page == 0 {
+                            format!(
+                                "No.{:02} {} {}-{} {} {:6} {:2.0}%",
+                                index + 1,
+                                replay_name,
+                                level,
+                                scene,
+                                date,
+                                score,
+                                slow
+                            )
+                        } else {
+                            let user_id = slot
+                                .name
+                                .get(7..11)
+                                .unwrap_or("----");
+                            format!(
+                                "User{} {} {}-{} {} {:6} {:2.0}%",
+                                user_id,
+                                replay_name,
+                                level,
+                                scene,
+                                date,
+                                score,
+                                slow
+                            )
+                        }
+                    }
+                    None => {
+                        if self.replay_page == 0 {
+                            format!(
+                                "No.{:02} --------  *-* --/--/-- --:-- ------ --%",
+                                index + 1
+                            )
+                        } else {
+                            "User---- --------  *-* --/--/-- --:-- ------ --.-%".to_owned()
+                        }
+                    }
+                };
+                self.world.ascii.add_string(
+                    crate::core::types::Float3::new(
+                        104.0,
+                        88.0 + row as f32 * 18.0,
+                        0.0,
+                    ),
+                    text,
+                );
+            }
+            self.world.ascii.color = 0xffff_ffff;
+            self.draw_title_layers();
+            self.world
+                .ascii
+                .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
+            return;
+        }
         self.draw_menu_backdrop();
         self.push_centered(62.0, "REPLAY", 0xffe9b0, 255, 1.45);
-        if self.replays.is_empty() {
+        let available: Vec<&ReplaySlot> = self
+            .replay_slots
+            .iter()
+            .flatten()
+            .collect();
+        if available.is_empty() {
             self.push_centered(220.0, "No replays available", 0xb0b0c0, 220, 1.05);
         } else {
-            let count = self.replays.len();
-            let start = if count > 8 && self.menu_selection >= 4 {
-                (self.menu_selection + 1).saturating_sub(8)
+            let start = if self.menu_selection >= 8 {
+                self.menu_selection + 1 - 8
             } else {
                 0
             };
-            for (row, entry) in self.replays.iter().enumerate().skip(start).take(8) {
+            for (row, slot) in available.iter().enumerate().skip(start).take(8) {
                 let selected = row == self.menu_selection;
                 let text = format!(
-                    "{}{}",
+                    "{}{}  score {:07}",
                     if selected { "> " } else { "  " },
-                    entry.label
+                    slot.name,
+                    slot.input.score
                 );
                 self.recorder.draw_text(
                     94.0,
@@ -1466,6 +2557,10 @@ impl Running {
     }
 
     fn draw_help_menu(&mut self) {
+        if self.title_loaded.is_some() {
+            self.draw_title_layers();
+            return;
+        }
         self.draw_menu_backdrop();
         self.push_centered(64.0, "HELP", 0xffe9b0, 255, 1.5);
         let lines = [
@@ -1577,9 +2672,7 @@ impl Running {
                 .copied();
             let Some(frame) = frame else {
                 self.replay_playback = None;
-                self.setup_submenu_title_anm();
-                self.screen = Screen::Replay;
-                self.refresh_replays();
+                self.reenter_replay_browser();
                 return;
             };
             self.input.previous = self.input.current;
@@ -1598,7 +2691,6 @@ impl Running {
         let _ = warning;
         self.world.anm.update_primary();
         self.world.anm.update_secondary();
-        self.flush_sounds();
         if self.world.task.player_death_transition_complete
             || self.world.task.photo_limit_transition_complete
             || self.world.task.result_screen_active
@@ -1608,10 +2700,14 @@ impl Running {
     }
 
     fn step_frame(&mut self) {
+        let previous_screen = self.screen;
         self.poll_input();
         if !matches!(self.screen, Screen::Playing | Screen::Paused) {
             self.world.anm.update_primary();
             self.world.anm.update_secondary();
+            if self.title_loaded.is_some() {
+                self.sync_title_backgrounds();
+            }
         }
         match self.screen {
             Screen::Title => self.step_title(),
@@ -1624,6 +2720,13 @@ impl Running {
             Screen::Paused => self.step_paused(),
             Screen::Result => self.step_result(),
         }
+        if self.screen != previous_screen {
+            self.screen_timer = 0;
+        } else {
+            self.screen_timer = self.screen_timer.wrapping_add(1);
+        }
+        self.ui_timer = self.ui_timer.wrapping_add(1);
+        self.flush_sounds();
         self.audio.process_sound_commands();
         self.audio.service_bgm_fades();
         self.frame += 1;
@@ -1670,30 +2773,64 @@ impl Running {
     }
 }
 
-fn load_music_titles(source: &Source) -> Vec<(String, String)> {
+fn split_sjis_lines(raw: &[u8]) -> Vec<&[u8]> {
+    raw.split(|&b| b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .collect()
+}
+
+fn load_music_entries(source: &Source) -> Vec<MusicRoomEntry> {
     let Some(raw) = source.read("musiccmt.txt") else {
         return Vec::new();
     };
-    let text = crate::formats::sjis::decode(&raw);
+    let lines = split_sjis_lines(&raw);
     let mut entries = Vec::new();
-    let mut current_path: Option<String> = None;
-    for raw_line in text.lines() {
-        let line = raw_line.trim_matches(['\r', ' ', '\t', '\u{3000}']);
-        if let Some(path) = line.strip_prefix('@') {
-            current_path = Some(path.trim().to_owned());
-            continue;
-        }
-        if let Some(path) = current_path.as_deref() {
-            if line.is_empty() || line.starts_with('#') {
-                continue;
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.first() == Some(&b'@') {
+            let path = crate::formats::sjis::decode(&line[1..]);
+            let title = lines
+                .get(i + 1)
+                .map(|l| crate::formats::sjis::decode(l))
+                .unwrap_or_default();
+            let mut descriptions = std::array::from_fn(|_| String::new());
+            for (line_index, slot) in descriptions.iter_mut().enumerate() {
+                if let Some(raw_line) = lines.get(i + 2 + line_index) {
+                    *slot = crate::formats::sjis::decode(raw_line);
+                }
             }
-            if line.starts_with("No.") || line.contains("～") {
-                entries.push((path.to_owned(), line.to_owned()));
-                current_path = None;
-            }
+            entries.push(MusicRoomEntry {
+                path,
+                title,
+                descriptions,
+            });
+            i += 10;
+        } else {
+            i += 1;
         }
     }
     entries
+}
+
+fn replay_name_text(raw: &[u8; 9]) -> String {
+    let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+    crate::formats::sjis::decode(&raw[..end])
+}
+
+fn replay_timestamp_text(timestamp: i32) -> String {
+    use chrono::{Datelike, TimeZone, Timelike};
+    match chrono::Local.timestamp_opt(i64::from(timestamp), 0).single() {
+        Some(dt) => format!(
+            "{:02}/{:02}/{:02} {:02}:{:02}",
+            dt.year().rem_euclid(100),
+            dt.month(),
+            dt.day(),
+            dt.hour(),
+            dt.minute()
+        ),
+        None => "--/--/-- --:--".to_owned(),
+    }
 }
 
 fn select_scene(settings: &Settings) -> usize {
@@ -1734,13 +2871,20 @@ struct Display {
 impl App {
     fn new(source: Source, s: Settings) -> Self {
         let headless = s.headless;
+        let save_dir = s.save_dir.clone().or_else(|| Some(source.dir.clone()));
+        let cfg = save_dir
+            .as_deref()
+            .and_then(|d| std::fs::read(crate::sources::find_file(d, "th095.cfg")).ok())
+            .as_deref()
+            .map(Config::from_bytes)
+            .unwrap_or_default();
         Self {
             shell: Shell::Loading,
             window: None,
             step: None,
             display: Display {
                 alt: false,
-                fullscreen: !headless,
+                fullscreen: !headless && cfg.windowed == 0,
                 headless,
             },
             setup: s,
@@ -1910,6 +3054,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::RedrawRequested => {
+                let mut apply_windowed = None;
                 let quit = if let Shell::Running(r) = &mut self.shell {
                     let fast = r.pacer.is_fast();
                     let steps = if fast { r.pacer.turbo().max(1) } else { 1 };
@@ -1925,10 +3070,14 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                     r.draw();
+                    apply_windowed = r.pending_apply_windowed.take();
                     r.quit || r.gfx.exit_requested()
                 } else {
                     false
                 };
+                if let Some(windowed) = apply_windowed {
+                    self.set_fullscreen(windowed == 0);
+                }
                 if quit {
                     self.close(el);
                 }
