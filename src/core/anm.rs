@@ -2226,12 +2226,15 @@ impl AnmManager {
         let slot = self.allocate_vm();
         self.vms[slot].vm.flags |= 0x40000000;
         self.vms[slot].vm.render_layer = 0;
+        // InitializeVm runs the script before CreateVmAtScreen/World installs
+        // the screen/world position offset.
+        self.start_loaded_script(slot, loaded_id, script_index);
         if world {
-            self.vms[slot].vm.position_offset = Float3::new(position.x + 320.0, position.y + 16.0, position.z);
+            self.vms[slot].vm.position_offset =
+                Float3::new(position.x + 320.0, position.y + 16.0, position.z);
         } else {
             self.vms[slot].vm.position_offset = position;
         }
-        self.start_loaded_script(slot, loaded_id, script_index);
         self.add_vm(slot, variant)
     }
 

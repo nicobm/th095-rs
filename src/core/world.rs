@@ -257,9 +257,13 @@ impl PhotoWorld {
     }
 
     pub fn finish_photo_card(&mut self, attached_vm_id: u32) {
-        if let Some(card) = self.card.as_mut() {
-            card.begin_finishing(&mut self.anm, &mut self.clear_color);
+        let Some(card) = self.card.as_mut() else {
+            return;
+        };
+        if card.state != 0 {
+            return;
         }
+        card.begin_finishing(&mut self.anm, &mut self.clear_color);
         self.background.stop_spell_background(&mut self.anm);
         if attached_vm_id != 0 {
             self.anm.mark_for_deletion(attached_vm_id);

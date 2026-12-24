@@ -767,7 +767,7 @@ impl<'a> EclRunner<'a> {
                 self.enemy.main_ecl_context = main;
             }
         }
-        if !suppress && self.depth < ENEMY_ECL_CALL_STACK_DEPTH as i16 - 1 {
+        if self.depth < ENEMY_ECL_CALL_STACK_DEPTH as i16 - 1 {
             self.depth += 1;
         }
     }
@@ -2224,7 +2224,7 @@ impl<'a> EclRunner<'a> {
             ECL_OPCODE_STORE_PAIR_AND_RESET_ECL_TIMER => {
                 self.enemy.ecl_timer_reset_words.first = self.read_int(0);
                 self.enemy.ecl_timer_reset_words.second = self.read_int(1);
-                self.enemy.ecl_timer = Timer::new();
+                self.enemy.ecl_timer.set_value(0);
             }
             ECL_OPCODE_REPLACE_CHILD_CONTEXT => {
                 let lhs = self.read_int(0);
@@ -2271,7 +2271,7 @@ impl<'a> EclRunner<'a> {
             ECL_OPCODE_COPY_CAPTURE_ID_AND_RESET_ECL_TIMER => {
                 self.enemy.ecl_timer_reset_words.second =
                     i32::from(self.enemy.photo_capture_ecl_subroutine_id);
-                self.enemy.ecl_timer = Timer::new();
+                self.enemy.ecl_timer.set_value(0);
             }
             ECL_OPCODE_SET_DRAW_GROUP_2_AND_CONTROL_BIT_7 => {
                 self.enemy.control.unknown_007 = (self.raw_bits(0) & 0xff) != 0;
@@ -2338,7 +2338,8 @@ impl<'a> EclRunner<'a> {
             ECL_OPCODE_BEGIN_PHOTO_CARD_SESSION => {
                 let text = self.raw_operand_bytes(self.ins_offset + 12, 0x30);
                 let pos = self.enemy.position;
-                self.world.begin_photo_card(&text, pos);
+                let attached = self.world.begin_photo_card(&text, pos);
+                self.enemy.attached_vm_id = attached;
             }
             ECL_OPCODE_FINISH_PHOTO_CARD_SESSION => {
                 let attached = self.enemy.attached_vm_id;
