@@ -1,0 +1,45 @@
+scenario	kind	evidence	notes
+config_defaults_and_validation	headless	test:src/formats/cfg.rs::defaults_roundtrip	th095.cfg defaults, fallback validation and round-trip
+archive_and_lzss_roundtrip	headless	test:src/formats/archive.rs::parse_and_read_entries	TH095 archive table, compression and entry read
+score_and_bestshot_roundtrip	headless	test:src/formats/score.rs::score_and_bestshot_roundtrip	Score profile, scene records, encryption and Best Shot payload
+replay_container_roundtrip	headless	test:src/formats/replay.rs::replay_roundtrip	Replay header, cipher, LZSS, frame and FPS-sample round-trip
+anm_vm_execution	headless	test:src/core/anm.rs::vm_executes_script_variables_sprite_and_draws	ANM script interpreter, variables, sprites and draw output
+anm_photo_blend_render_modes	headless	test:src/core/anm.rs::render_mode_8_applies_per_vertex_linear_fog_when_enabled	ANM photo blend modes and vertex fog
+ecl_database_and_operands	headless	test:src/formats/ecl.rs::parse_ecl_table_and_instruction_operands	ECL subroutine table, instruction operands and extended callback data
+stage_std_layout	headless	test:src/formats/std.rs::parse_minimal_stage_with_quad	STD stage header, objects, primitives, instances and script
+player_sht_layout	headless	test:src/formats/sht.rs::parse_player_sht_header	Player option descriptors and shot data
+bullets_and_capture	headless	test:src/core/bullet.rs::spawn_stores_bullet_and_capture_returns_it	Bullet spawn, state setup and capture rectangle collection
+bullet_transform_program	headless	test:src/core/bullet.rs::transform_program_stops_after_one_activation	Bullet transform activation flags, timing and completion
+enemy_capture_and_items	headless	test:src/core/enemy.rs::count_photo_targets_starts_capture_and_drops_color_items	Photo target capture subroutine and five color item spawns
+enemy_subroutine_state	headless	test:src/core/enemy.rs::initialize_subroutine_preserves_script_state	ECL subroutine initialization and state preservation
+laser_follow_and_collision	headless	test:src/core/effect.rs::follow_photo_target_only_moves_following_rotating_lasers	Rotating laser target-follow flag behavior
+chain_priority_and_removal	headless	test:src/core/chain.rs::priority_ordering_and_removal	Chain ordering, removal and disabled elements
+screen_effect_lifecycle	headless	test:src/core/screen_effect.rs::fade_out_advances_and_completes	Screen fade completion and timer progression
+input_repeat_and_joystick	headless	test:src/core/input.rs::joystick_merge_matches_default_binding	Keyboard/gamepad merge, repeat and bindings
+sound_queue_and_stops	headless	test:src/core/sound.rs::stop_requests_merge_with_pending_plays_and_emit_stop_markers	Sound request ordering, duplicate merging and stop markers
+text_pipeline_upload	headless	test:src/render/text.rs::render_text_to_texture_runs_shadow_foreground_bleed_and_upload_rect	Bitmap text formats, alpha bleed and upload into ANM texture
+background_camera_interpolation	headless	test:src/core/background.rs::cubic_hermite_interpolates_endpoints_and_smooth_midpoint	Stage-script cubic camera interpolation
+task_countdown_and_cues	headless	test:src/core/task.rs::countdown_emits_warning_then_urgent_sound_on_second_boundaries	Timeout countdown and warning/urgent cue boundaries
+timer_previous_value_semantics	headless	test:src/core/timer.rs::timer_set_current_and_tick_match_zun_timer_previous_semantics	ZunTimer set-current/tick previous and subframe semantics
+photo_card_text_pipeline	headless	test:src/core/card.rs::encoded_card_text_is_xored_and_terminated_for_comments	Mission card XOR text decode and comment termination
+photo_item_homing_pickup	headless	test:src/core/item.rs::spawned_item_homes_and_refills_charge_on_pickup	Charge item homing and scored/unscored pickup refill
+fps_lag_slow_rate_sampler	headless	test:src/pacer.rs::fps_sampler_tracks_full_speed_and_lag	Live FPS sampling, reset gating and slow-rate lag accumulation
+asset_installer_transaction	headless	test:src/installer.rs::verify_and_install_directory	Asset folder verification and rootless installation
+cli_version_identity	headless	test:src/version.rs::version_label_contains_package_and_build_identity	CLI/version banner with commit identity and no assets
+title_boot_render	live-assets	example:tools/verify_gameplay.rs::title_boot_render	Headless real-asset title capture with non-black/luma/color assertions
+title_menu_navigation_live	live-assets	example:tools/verify_gameplay.rs::title_menu_navigation_live	Scripted title cursor move with pixel diff
+scene_select_live	live-assets	example:tools/verify_gameplay.rs::scene_select_live	Title confirm enters original Scene Select artwork with pixel diff
+scene_select_navigation_live	live-assets	example:tools/verify_gameplay.rs::scene_select_navigation_live	Scripted scene row movement with pixel diff
+options_menu_live	live-assets	example:tools/verify_gameplay.rs::options_menu_live	Options menu artwork opened from title with pixel diff
+help_menu_live	live-assets	example:tools/verify_gameplay.rs::help_menu_live	Original help page artwork opened from title with pixel diff
+music_room_live	live-assets	example:tools/verify_gameplay.rs::music_room_live	Music room opened from title with pixel diff
+replay_browser_live	live-assets	example:tools/verify_gameplay.rs::replay_browser_live	Replay browser opened from title with pixel diff
+replay_playback_live	live-assets	example:tools/verify_gameplay.rs::replay_playback_live	Archive demo0.rpy listed in replay browser and played back into a scene
+gameplay_scene_start_live	live-assets	example:tools/verify_gameplay.rs::gameplay_scene_start_live	Direct scene 1-1 start renders playfield, enemies and HUD
+photo_capture_live	live-assets	example:tools/verify_gameplay.rs::photo_capture_live	Scripted charge/capture writes a Best Shot file and renders distinct frame
+pause_menu_live	live-assets	example:tools/verify_gameplay.rs::pause_menu_live	Pause menu opens over gameplay with pixel diff
+scene_group_switch_live	live-assets	example:tools/verify_gameplay.rs::scene_group_switch_live	Different stage group loads and renders distinct scene
+death_result_screen_live	live-assets	example:tools/verify_gameplay.rs::death_result_screen_live	Deterministic idle death enters failure result screen with log assertion
+result_menu_navigation_live	live-assets	example:tools/verify_gameplay.rs::result_menu_navigation_live	Scripted failure result cursor movement with pixel diff
+gl_zink_fallback_live	live-assets	example:tools/verify_gameplay.rs::gl_zink_fallback_live	Title renders non-blank through TH095_BACKEND=gl fallback
+live_audio_bgm_and_sfx	live-assets	example:tools/verify_gameplay.rs::live_audio_bgm_and_sfx	Audio-enabled headless title opens oxisound-pulse, loads BGM and triggers menu SE

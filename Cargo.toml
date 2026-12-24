@@ -17,6 +17,18 @@ path = "src/bin/th095.rs"
 name = "datdump"
 path = "tools/bin/datdump.rs"
 
+[[bin]]
+name = "port-ledger"
+path = "tools/bin/port-ledger.rs"
+
+[[bin]]
+name = "verify-ledger"
+path = "tools/bin/verify-ledger.rs"
+
+[[example]]
+name = "verify_gameplay"
+path = "tools/verify_gameplay.rs"
+
 [lints.rust]
 unsafe_code = "forbid"
 

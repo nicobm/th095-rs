@@ -145,3 +145,21 @@ fn decode_card_text(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     crate::formats::sjis::decode(&bytes[..end])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoded_card_text_is_xored_and_terminated_for_comments() {
+        let plain = b"MDLZ";
+        let mut padded = [0u8; PHOTO_CARD_TEXT_SIZE];
+        padded[..plain.len()].copy_from_slice(plain);
+        let encoded: Vec<u8> = padded.iter().map(|b| b ^ PHOTO_CARD_TEXT_XOR_KEY).collect();
+        let mut anm = AnmManager::default();
+        let card = PhotoCardInfo::create(&encoded, &mut anm, 0, 0, 0x1122_3344);
+        assert_eq!(card.comment_text(), plain);
+        assert_eq!(card.saved_screen_fade_color, 0x1122_3344);
+        assert_eq!(decode_card_text(&card.text), "MDLZ");
+    }
+}

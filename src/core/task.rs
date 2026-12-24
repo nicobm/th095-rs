@@ -128,3 +128,43 @@ impl PhotoTask {
 pub fn _replay_mode_type(_: &Replay) -> ReplayMode {
     ReplayMode::Playback
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::timer::{anm_game_speed, set_anm_game_speed};
+
+    #[test]
+    fn countdown_emits_warning_then_urgent_sound_on_second_boundaries() {
+        let previous_speed = anm_game_speed();
+        set_anm_game_speed(1.0);
+        let input = InputBinding::default();
+        let mut task = PhotoTask::new();
+        task.set_completion(11 * PHOTO_FRAMES_PER_SECOND);
+        assert_eq!(task.update(&input, false), Some(false));
+        assert_eq!(task.completion_timer.current, 11 * 60 - 1);
+        task.set_completion(6 * PHOTO_FRAMES_PER_SECOND);
+        assert_eq!(task.update(&input, false), Some(true));
+        assert_eq!(task.stage_timer.current, 2);
+        set_anm_game_speed(previous_speed);
+    }
+
+    #[test]
+    fn transition_flags_freeze_countdown_and_load_sets_fps_reset() {
+        let previous_speed = anm_game_speed();
+        set_anm_game_speed(1.0);
+        let input = InputBinding::default();
+        let mut task = PhotoTask::new();
+        task.set_completion(120);
+        task.stage_timer.set_current(7);
+        task.result_screen_active = true;
+        assert_eq!(task.update(&input, false), None);
+        assert_eq!(task.completion_timer.current, 120);
+        assert_eq!(task.stage_timer.current, 7);
+        task.result_screen_active = false;
+        task.gameplay_load_active = true;
+        task.update(&input, false);
+        assert!(task.reset_fps_sample);
+        set_anm_game_speed(previous_speed);
+    }
+}

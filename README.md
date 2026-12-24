@@ -23,6 +23,8 @@ matches the original game executable.
 - [Usage](#usage)
 - [Gameplay and Port Scope](#gameplay-and-port-scope)
 - [Development](#development)
+- [Translation Ledger](#translation-ledger)
+- [Verification Ledger](#verification-ledger)
 - [Credits](#credits)
 - [Contributing](#contributing)
 - [License](#license)
@@ -203,6 +205,7 @@ launches a scene directly.
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build --release
+cargo run --release --example verify_gameplay -- /path/to/th095-assets
 ```
 
 The code is organised as:
@@ -216,6 +219,44 @@ The code is organised as:
 - `src/platform.rs`, `src/joystick.rs`, `src/app.rs` — Wayland window, input,
   frame pacing and application loop.
 - `tools/bin/datdump.rs` — inspect and extract `th095.dat` entries.
+
+## Translation Ledger
+
+The generated coverage and verification ledger is documented in
+[docs/TRANSLATION_LEDGER.md](docs/TRANSLATION_LEDGER.md). Percentages are
+computed by `cargo run --release --bin port-ledger` from the C++ authored
+function snapshot and the Rust module ledger. The bundled snapshot is
+validated against a local reference checkout with
+`port-ledger --reference /path/to/th095 --check` and can be regenerated with
+`port-ledger --reference /path/to/th095 --update-snapshot`.
+
+<!-- PORT-LEDGER:START -->
+| Measure | Functions | Authored C++ bytes |
+| :--- | ---: | ---: |
+| C++ reference authored functions exact | 698 / 698 (100.00%) | 339,243 / 339,243 (100.00%) |
+| Rust implementation present (verified + ported + partial) | 697 / 698 (99.86%) | 339,238 / 339,243 (100.00%) |
+| Rust verified by module tests | 682 / 698 (97.71%) | 336,658 / 339,243 (99.24%) |
+| Rust ported (not unit-verified per module) | 11 / 698 (1.58%) | 2,329 / 339,243 (0.69%) |
+| Rust partial / approximate | 4 / 698 (0.57%) | 251 / 339,243 (0.07%) |
+| Excluded (debug-only C++ code) | 1 / 698 (0.14%) | 5 / 339,243 (0.00%) |
+<!-- PORT-LEDGER:END -->
+
+## Verification Ledger
+
+The generated verification coverage ledger is documented in
+[docs/VERIFICATION_LEDGER.md](docs/VERIFICATION_LEDGER.md). Percentages are
+computed by `cargo run --release --bin verify-ledger` from Rust test evidence,
+required headless and live-asset scenario rows and repository guardrails.
+
+<!-- VERIFY-LEDGER:START -->
+| Metric | Covered | Required | Coverage |
+| :--- | ---: | ---: | ---: |
+| Golden format / pipeline checks | 37 | 37 | 100.00% |
+| Headless scenarios | 27 | 27 | 100.00% |
+| Live-asset scenarios | 17 | 17 | 100.00% |
+| All required scenarios | 44 | 44 | 100.00% |
+| Engineering guardrails | 3 | 3 | 100.00% |
+<!-- VERIFY-LEDGER:END -->
 
 ## Credits
 

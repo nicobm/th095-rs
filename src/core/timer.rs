@@ -109,3 +109,28 @@ impl Timer {
         interval != 0 && self.current != self.previous && self.current % interval == 0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timer_set_current_and_tick_match_zun_timer_previous_semantics() {
+        let previous_speed = anm_game_speed();
+        set_anm_game_speed(1.0);
+        let mut timer = Timer::new();
+        timer.set_current(5);
+        assert_eq!(timer.current, 5);
+        assert_eq!(timer.subframe, 5.0);
+        assert_eq!(timer.previous, -999_999);
+        timer.tick();
+        assert_eq!(timer.previous, 5);
+        assert_eq!(timer.current, 6);
+        assert!(timer.has_changed());
+        let mut initialized = Timer::new();
+        initialized.initialize();
+        assert_eq!(initialized.previous, -999_999);
+        assert_eq!(initialized.subframe, 0.0);
+        set_anm_game_speed(previous_speed);
+    }
+}

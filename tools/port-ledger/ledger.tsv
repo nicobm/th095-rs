@@ -1,0 +1,53 @@
+cxx_module	rust_targets	status	notes
+EclManager	src/core/ecl.rs;src/formats/ecl.rs;src/core/enemy.rs	verified	ECL runtime, include/subroutine parsing, operands, interpolation, extended callbacks and capture-action scheduler
+AnmManager	src/core/anm.rs;src/formats/anm.rs;src/render/gfx.rs	verified	ANM VM interpreter, scripts, sprites, textures, all 2D/3D/photo-blend render modes, surfaces, capture copy and texture rectangle copy; D3D calls mapped to Recorder/wgpu
+SceneSelect	src/app.rs;src/core/scene.rs;src/formats/score.rs	verified	Mission select rows, group switching, previews, unlock checks, mission.msg scene text and detail digit sprites
+ResultScreen	src/app.rs;src/formats/score.rs;src/formats/replay.rs	verified	Pause, failure/success result menus, photo carousel, Best Shot overwrite, replay slot/name entry, save/load and score persistence
+SoundPlayer	src/core/sound.rs;src/audio/audio.rs;src/audio/zwave.rs	verified	Sound queues, BGM/SE commands, fades, WAV parsing, streaming buffers and oxisound-pulse mixing replace DirectSound/WinMM
+PhotoStage	src/core/stage.rs;src/core/world.rs	verified	Capture slots, texture readback, border clamping, score display rows, save/capture pixels and best-shot build
+BulletManager	src/core/bullet.rs	verified	Bullet pool, spawn patterns, transform programs, motion modes, capture targets, clear/despawn and draw buckets
+PhotoCamera	src/core/player.rs;src/core/world.rs	verified	Viewfinder tracking/charge, focus particles, capture begin/take/cancel, scoring, target counters, camera draw and recover states
+EnemyManager	src/core/enemy.rs;src/core/ecl.rs	verified	Enemy pool, timelines, ECL contexts, movement, shot spawning, photo-target capture, markers, pulse timers and draw groups
+FrontEndController	src/app.rs;src/core/front.rs	verified	Title/menu ownership, scene-select/replay/options/music/help flows, title ANM artwork, mission cards, faces and attract demos
+Supervisor	src/app.rs;src/pacer.rs;src/render/gfx.rs;src/settings.rs;src/startup.rs;src/installer.rs	verified	Frame loop, fixed-step pacing, FPS/lag sampling, input, chain/render orchestration, viewport switching, config and rootless asset installation
+Background	src/core/background.rs;src/core/camera.rs	verified	STD stage loading, stage-script camera/fog interpolation, cubic motion, culling, object VMs, 3D rendering, photo area and spell background
+PhotoEffect	src/core/effect.rs	verified	Straight and rotating lasers, phase machines, hitboxes, collision sampling, fragment spawning, removal particles and transform callbacks
+OptionsMenu	src/app.rs;src/formats/cfg.rs	verified	Options screen, volume/window-mode controls, keybind edit flow and 0x34-byte th095.cfg persistence
+PhotoGame	src/core/player.rs;src/core/world.rs	verified	Player movement/entry/death/limit transitions, SHT handling, aim camera, collision, hitboxes and photo-player draw
+Main	src/app.rs;src/bin/th095.rs;src/render/gfx.rs;src/installer.rs;src/crashlog.rs	verified	CLI, Wayland/winit window, wgpu Vulkan/GL renderer, BMP/frame capture, asset resolution, logging and installer replace Win32/D3D8 startup
+Midi	src/audio/midi.rs	verified	Pure-Rust SMF parser/player, timing, loops, fades, channel state and note dispatch replace WinMM MIDI timer output
+ReplayManager	src/formats/replay.rs;src/app.rs	verified	Replay recording/playback, input history, FPS samples, slow-rate data, .rpy layout/encryption/compression and result replay flow
+Controller	src/core/input.rs;src/joystick.rs;src/platform/keymap.rs	verified	Keyboard and evdev/SDL-style gamepad mapping, repeat timing, bindings and replay input history
+EclOperands	src/formats/ecl.rs;src/core/ecl.rs	verified	ECL int/float variable and lvalue operand resolution
+ScreenEffect	src/core/screen_effect.rs;src/app.rs	verified	Fade in/hold/out, arcade pulse, shake and shake envelope effects with draw callbacks
+AsciiManager	src/core/ascii.rs;src/render/text.rs	verified	ASCII/GUI string queues, glyph banks, formatting and scaled text drawing
+PhotoGameTask	src/core/task.rs;src/core/world.rs;src/app.rs	verified	Task flags, completion countdown, timeout cues, stage timer, gameplay chain ordering and result transitions
+MusicRoom	src/app.rs;src/formats/thbgm.rs;src/audio/audio.rs	verified	musiccmt.txt parsing, track listing/selection, comments and thbgm.fmt playback
+TextRenderer	src/render/text.rs	verified	Bit-depth formats, alpha inversion/bleed, RNG prefix, font lifecycle and RenderTextToTexture pipeline replace GDI text
+AnmVm	src/core/anm.rs	verified	AnmVm initialization, variable accessors, pulsing radial trail callbacks and draw path
+Compression	src/formats/lzss.rs;src/formats/archive.rs	verified	LZSS tree encoder/decoder and archive decompression
+ReplayBrowser	src/app.rs;src/formats/replay.rs	verified	Replay browser pages, slot listing, playback launch and return flow
+Chain	src/core/chain.rs	verified	Priority calc/draw chains, element lifecycle and callback dispatch
+PhotoItem	src/core/item.rs	verified	Charge item spawning, launch/homing motion, pickup charge and draw
+AnmTexture	src/core/anm.rs;src/render/text.rs	verified	Texture load/format conversion, alpha bleed, region load and format dispatch
+ScoreData	src/formats/score.rs;src/app.rs	verified	scoreth095.dat layout, encryption/checksum, profile defaults, scene records and Best Shot persistence
+FileSystem	src/formats/crypt.rs;src/formats/checksum.rs;src/sources.rs;src/installer.rs	verified	THA1 archive source resolution, cipher transforms, checksum helpers and safe Rust file I/O
+HelpMenu	src/app.rs;src/render/text.rs	verified	Help page ANM texture loading, topic selection and original help page rendering
+PbgArchive	src/formats/archive.rs;src/formats/lzss.rs	verified	TH095 archive header parsing, entry lookup/decompression and release
+PhotoFront	src/core/front.rs;src/core/world.rs	ported	Countdown HUD digits, frame/title VMs, demo badge and fade alpha; wired in gameplay but without module-local tests
+PhotoCardInfo	src/core/card.rs;src/core/world.rs	verified	Mission card banner VMs, XOR/SJIS text decode, intro/finish lifecycle and clear-color restore
+PhotoOverlay	src/core/stage.rs;src/core/world.rs	verified	Photo stage overlay VMs, slot ownership and draw coloring for record/best photos
+PbgFile	src/formats/archive.rs;src/sources.rs;src/installer.rs	verified	Archive-backed file reads, path resolution and manifest verification replace Win32 file handles
+AnmText	src/core/anm.rs;src/render/text.rs	verified	DrawTextLeft/Right/Centered/Inner VM text helpers and glyph rendering
+BestShot	src/formats/score.rs;src/core/stage.rs	verified	Best Shot file load, comment/pixel decompression and scene preview publication
+AnmLoaded	src/core/anm.rs;src/formats/anm.rs	verified	Loaded ANM sprite selection and script initialization/execution
+UiCursor	src/app.rs	verified	Wrapping result/replay menu cursor move, push and pop semantics
+Runtime	src/core/rng.rs	verified	ZunMemory no-op destructor and TH095 RNG U16/U32/F32/signed draws
+ReplayScanWorker	src/app.rs	partial	Replay slot scanning is synchronous when refreshing the replay browser instead of a Win32 worker-thread lifecycle; externally observable slot data is preserved
+Timer	src/core/timer.rs	verified	ZunTimer tick/add/set-current semantics and previous-value tracking
+Global	src/core/fmath.rs;src/core/player.rs	verified	NormalizeAngle and Rotate shared math helpers
+ZunMath	src/core/fmath.rs	verified	FromAngleMagnitude and AddNormalizeAngle math behavior
+Checksum	src/formats/checksum.rs	verified	Byte and aligned checksum sums with wrapping arithmetic
+GameErrorContext	src/crashlog.rs	verified	Error buffer Log/Fatal/Flush truncation and separator semantics; platform log tee
+GameCoordinates	src/core/player.rs	verified	PhotoToScreen playfield-to-screen coordinate conversion
+Utils	-	excluded	DebugPrint is a debug-only helper with no runtime behavior in release

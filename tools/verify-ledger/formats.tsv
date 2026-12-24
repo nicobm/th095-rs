@@ -1,0 +1,38 @@
+format	family	evidence	notes
+TH095 .dat archive and LZSS entries	archive	test:src/formats/archive.rs::parse_and_read_entries	THA1 header, entry lookup, decompression and payload read
+File cipher and keystream profile	crypt	test:src/formats/crypt.rs::matches_reference_profile	Target-attested TH095 cipher transform profile
+LZSS compressor and decompressor	compression	test:src/formats/lzss.rs::roundtrip_patterns	Tree encoder/decoder round-trip over representative patterns
+th095.cfg configuration	config	test:src/formats/cfg.rs::defaults_roundtrip	0x34-byte defaults, validation and serialization
+scoreth095.dat and Best Shot records	score	test:src/formats/score.rs::score_and_bestshot_roundtrip	Scene score/profile layout, checksum/encryption and Best Shot payload round-trip
+.rpy replay container	replay	test:src/formats/replay.rs::replay_roundtrip	Header, cipher transforms, LZSS payload, input frames and FPS samples
+ANM v4 chunks, sprites, scripts and THTX	anm	test:src/formats/anm.rs::parse_anm_chunks_sprites_scripts_texture	Entry chain, sprite/script tables and embedded THTX pixels
+ECL package and operand layout	ecl	test:src/formats/ecl.rs::parse_ecl_table_and_instruction_operands	Sorted subroutine table, instruction headers and operand resolution
+STD stage data	stage	test:src/formats/std.rs::parse_minimal_stage_with_quad	Header, objects, quads, instances and stage script bytes
+player.sht option data	sht	test:src/formats/sht.rs::parse_player_sht_header	Option descriptors, shot power levels and field layout
+thbgm.fmt track records	audio	test:src/formats/thbgm.rs::parse_fmt_records	0x34-byte track records with intro/length fields
+External image header	image	test:src/formats/img.rs::header_dims	TH095 external image width/height/format fields
+Byte and aligned checksums	checksum	test:src/formats/checksum.rs::byte_and_aligned_sums_wrap	Wrapping target checksum sums
+WAV parse and software mix	audio	test:src/audio/audio.rs::wav_parse_and_mix	PCM fmt/data parsing, gain and stereo mixer path
+MIDI SMF parser and playback	timer	test:src/audio/midi.rs::load_parse_tick_emits_note_and_terminates_track	SMF header/tracks, variable-length deltas, events and timer tick
+Text buffer formats and alpha inversion	ui	test:src/render/text.rs::fill_color_and_invert_alpha_match_4444_and_8888_layouts	ARGB4444/ARGB8888 fill and alpha inversion layouts
+Text raster pipeline and surface upload	ui	test:src/render/text.rs::render_text_to_texture_runs_shadow_foreground_bleed_and_upload_rect	GDI text replacement: glyph rasterization, shadow, bleed and upload
+ANM VM script execution and draw	anm	test:src/core/anm.rs::vm_executes_script_variables_sprite_and_draws	VM variables, opcodes, sprite binding and 2D draw command
+ANM render mode 6 photo blend	anm	test:src/core/anm.rs::render_mode_6_photo_blend_fades_and_drops_past_far	Published near/far blend color, alpha and far drop
+ANM render mode 7 per-corner photo blend	anm	test:src/core/anm.rs::render_mode_7_photo_blends_each_fixed_quad_corner_by_distance	Per-corner depth blend and farColor handling
+ANM render mode 8 linear vertex fog	anm	test:src/core/anm.rs::render_mode_8_applies_per_vertex_linear_fog_when_enabled	Per-vertex eye-space fog factor and supervisor gate
+ANM pulsing radial trail	mode	test:src/core/anm.rs::pulsing_radial_trail_update_matches_original_scroll_and_geometry	Generated trail initialization, scroll, geometry and alpha quads
+ANM surfaces and backbuffer capture	rendering	test:src/core/anm.rs::surface_preload_load_release_and_backbuffer_restore_copy	Preload/load/release/restore, backbuffer copy and capture frame rect
+Photo capture source rectangle	capture	test:src/core/stage.rs::capture_source_rect_clamps_to_playfield	Playfield clamping and border expansion for texture readback
+TH095 deterministic RNG	runtime	test:src/core/rng.rs::matches_target_formula	Seeded target formula and wider draw ordering
+Input repeat and replay history	input	test:src/core/input.rs::poll_repeat_timing	Repeat delay/interval and replay history bit-0 repeat quirk
+Joystick mapping	platform	test:src/joystick.rs::select_button_index_matches_xbox_layout	Evdev joystick select/face/axis mapping
+Sound queue and stop requests	audio	test:src/core/sound.rs::stop_requests_merge_with_pending_plays_and_emit_stop_markers	Sound command ordering, duplicate batching and stop markers
+Screen effect fade/hold lifecycles	effects	test:src/core/screen_effect.rs::fade_out_advances_and_completes	Fade timing and completion/removal rules
+Background cubic camera interpolation	stage	test:src/core/background.rs::cubic_hermite_interpolates_endpoints_and_smooth_midpoint	Cubic Hermite endpoint and midpoint interpolation
+Photo task countdown and timeout cues	gameplay	test:src/core/task.rs::countdown_emits_warning_then_urgent_sound_on_second_boundaries	Countdown decrement and warning/urgent cue thresholds
+ZunTimer semantics	timing	test:src/core/timer.rs::timer_set_current_and_tick_match_zun_timer_previous_semantics	SetCurrent/Tick previous-value and subframe semantics
+Photo card text XOR and comment	ui	test:src/core/card.rs::encoded_card_text_is_xored_and_terminated_for_comments	0xaa XOR decode and NUL-terminated Best Shot comment text
+Photo item homing and charge pickup	gameplay	test:src/core/item.rs::spawned_item_homes_and_refills_charge_on_pickup	Launch scatter, homing branch and scored/unscored charge refill
+FPS/lag slow-rate sampler	timing	test:src/pacer.rs::fps_sampler_tracks_full_speed_and_lag	0.5-second FPS sampling, reset gating and lag accumulation
+Asset verification and install transaction	cli	test:src/installer.rs::verify_and_install_directory	Folder/zip verification, atomic install and desktop entry
+CLI version identity	cli	test:src/version.rs::version_label_contains_package_and_build_identity	Version banner includes package and build commit without assets

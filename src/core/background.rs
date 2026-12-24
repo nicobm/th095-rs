@@ -951,3 +951,24 @@ impl Background {
         let _ = (anm_mgr, task);
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cubic_hermite_interpolates_endpoints_and_smooth_midpoint() {
+        assert_eq!(cubic_hermite(0.0, 1.0, 0.0, 0.0, 0.0), 0.0);
+        assert_eq!(cubic_hermite(0.0, 1.0, 0.0, 0.0, 1.0), 1.0);
+        assert!((cubic_hermite(0.0, 1.0, 0.0, 0.0, 0.5) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn default_background_camera_uses_reference_geometry() {
+        let bg = Background::new(None);
+        assert_eq!(bg.camera_position, Float3::new(0.0, 0.0, BACKGROUND_START_CAMERA_Z));
+        assert_eq!(bg.camera_look_at_offset.y, BACKGROUND_START_LOOK_AT_Y);
+        assert_eq!(bg.camera_look_at_offset.z, BACKGROUND_START_LOOK_AT_Z);
+        assert_eq!(bg.field_of_view, std::f32::consts::FRAC_PI_6);
+    }
+}
+

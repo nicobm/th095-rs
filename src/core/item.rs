@@ -172,3 +172,44 @@ impl PhotoItemManager {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spawned_item_homes_and_refills_charge_on_pickup() {
+        let mut anm = AnmManager::default();
+        let mut items = PhotoItemManager::new();
+        items.bullet_anm = Some(0);
+        assert!(items.spawn(Float3::new(10.0, 20.0, 0.0), 0xffff_ffff, &mut anm));
+        assert!(items.items[0].active);
+        assert!(items.items[0].velocity.x.abs() <= PHOTO_ITEM_LAUNCH_SPREAD_X);
+        assert!(items.items[0].velocity.y >= PHOTO_ITEM_LAUNCH_SPEED_Y);
+        assert!(items.items[0].velocity.y <= PHOTO_ITEM_LAUNCH_SPEED_Y + PHOTO_ITEM_LAUNCH_SPEED_RANGE_Y);
+
+        let mut player = PhotoPlayer::new();
+        let pos = items.items[0].position;
+        player.player_position = pos;
+        player.photo_target_bounds_min = pos;
+        player.photo_target_bounds_max = pos;
+        player.camera.charge = 0.5;
+        player.camera.scoring_target_photographed = true;
+        player.camera.photo_index = 3;
+        items.items[0].timer.set_current(PHOTO_ITEM_HOMING_START_FRAME);
+        let task = PhotoTask::new();
+        let mut sound = SoundQueue::new();
+        items.update(&mut anm, &mut player, &mut sound, &task);
+        assert!(!items.items[0].active);
+        let expected = 0.5 + 3.0 * PHOTO_ITEM_CHARGE_PER_PHOTO + PHOTO_ITEM_CHARGE_BASE;
+        assert!((player.camera.charge - expected).abs() < 1e-5);
+
+        player.camera.charge = 0.5;
+        player.camera.scoring_target_photographed = false;
+        assert!(items.spawn(pos, 0xffff_0000, &mut anm));
+        let idx = items.items.iter().position(|i| i.active).expect("active item");
+        items.items[idx].timer.set_current(PHOTO_ITEM_HOMING_START_FRAME);
+        items.update(&mut anm, &mut player, &mut sound, &task);
+        assert!((player.camera.charge - (0.5 + PHOTO_ITEM_CHARGE_UNSCORED)).abs() < 1e-6);
+    }
+}
