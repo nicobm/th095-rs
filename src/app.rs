@@ -19,7 +19,9 @@ use crate::core::scene::{
     SCENE_DEFINITIONS, SCENE_EXTRA_GROUP, SCENE_GROUP_COUNT, SCENE_PREVIEW_COLUMN_COUNT,
     SceneDef, parse_mission_message, resolve_scene_text, scene_def, scene_groups,
 };
-use crate::core::stage::PhotoStage;
+use crate::core::stage::{
+    PHOTO_CAPTURE_DISPLAY_PULSE, PHOTO_CAPTURE_DISPLAY_RESTORE, PhotoStage,
+};
 use crate::core::task::{PhotoTask, ReplayMode};
 use crate::core::world::PhotoWorld;
 use crate::formats::anm::AnmFile;
@@ -33,7 +35,7 @@ use crate::formats::replay::{
 };
 use crate::formats::sht::PhotoSht;
 use crate::formats::std::StageData;
-use crate::core::anm::F_DRAW_ENABLED;
+use crate::core::anm::{F_DRAW_ENABLED, F_FLAG28};
 use crate::joystick::Joystick;
 use crate::out::drawlist::{Blend, Recorder, Renderer, Rect, TextureData, TexId};
 use crate::pacer::{Pacer, Tick};
@@ -183,6 +185,12 @@ const RESULT_MESSAGE_Y: f32 = 224.0;
 const RESULT_SLOW_RATE_COLOR: u32 = 0xffd0_d0e0;
 const RESULT_NOTICE_COLOR: u32 = 0xffff_ff00;
 const RESULT_NON_RECORD_PHOTO_MENU_KIND: u8 = 5;
+const PHOTO_ANM_CAPTURE_DISPLAY_STRIDE: i32 = 2;
+const PHOTO_ANM_CAPTURE_RESULT_OFFSET: i32 = 1;
+const PHOTO_RESULT_PREVIEW_DISMISS: i16 = 1;
+const PHOTO_RESULT_PREVIEW_EXIT_LEFT: i16 = 7;
+const PHOTO_RESULT_PREVIEW_ENTER_FROM_LEFT: i16 = 9;
+const PHOTO_RESULT_TEXTURE_SIZE: f32 = 256.0;
 const RESULT_KEYBOARD_COLUMNS: usize = 16;
 const RESULT_KEYBOARD_ROWS: usize = 6;
 const RESULT_KEY_COUNT: usize = RESULT_KEYBOARD_COLUMNS * RESULT_KEYBOARD_ROWS;
@@ -505,6 +513,10 @@ struct Running {
     result_name_cursor: usize,
     result_keyboard_selection: usize,
     result_flow_timer: u32,
+    result_photo_vm: u32,
+    result_photo_transition_vm: u32,
+    result_photo_cursor: i32,
+    result_photo_count: i32,
     result_notification_timer: i32,
     replay_attract: bool,
     title_idle_frames: u32,
@@ -678,6 +690,10 @@ impl Running {
             result_name_cursor: 0,
             result_keyboard_selection: 0,
             result_flow_timer: 0,
+            result_photo_vm: 0,
+            result_photo_transition_vm: 0,
+            result_photo_cursor: 0,
+            result_photo_count: 0,
             result_notification_timer: 0,
             replay_attract: false,
             title_idle_frames: 0,
@@ -1556,6 +1572,10 @@ impl Running {
         self.result_cleared = success;
         self.result_replay_restart = if playback { replay_restart } else { None };
         self.result_notification_timer = 0;
+        self.result_photo_vm = 0;
+        self.result_photo_transition_vm = 0;
+        self.result_photo_cursor = -1;
+        self.result_photo_count = 0;
         self.result_vms = [0; RESULT_VM_COUNT];
         self.result_next_disabled = false;
         if self.pause_loaded.is_some() {
@@ -1626,6 +1646,9 @@ impl Running {
         } else {
             self.result_kind = 0;
             self.menu_selection = 0;
+        }
+        if self.pause_loaded.is_some() && success {
+            self.prepare_result_best_shot();
         }
         self.screen = Screen::Result;
         log::info!(
@@ -3605,6 +3628,7 @@ impl Running {
             self.result_kind = 3;
             self.result_menu_first = RESULT_VM_SUCCESS_RETRY;
             self.result_menu_count = 4;
+            self.prepare_result_best_shot();
         }
         self.result_flow = 0;
         self.menu_selection = self.result_return_selection;
@@ -3614,6 +3638,11 @@ impl Running {
     fn enter_replay_slot_select(&mut self) {
         self.result_return_kind = self.result_kind;
         self.result_return_selection = self.menu_selection;
+        if self.result_kind == 3 && self.result_photo_vm != 0 {
+            self.world
+                .anm
+                .set_pending_interrupt(self.result_photo_vm, PHOTO_RESULT_PREVIEW_DISMISS);
+        }
         for index in 3..RESULT_VM_COUNT {
             let id = self.result_vms[index];
             if id != 0 {
@@ -3743,6 +3772,184 @@ impl Running {
         }
     }
 
+    fn set_result_photo_size(&mut self, id: u32) {
+        let Some(vm) = self.world.anm.get_vm_mut(id) else {
+            return;
+        };
+        let Some(sprite) = vm.loaded_sprite else {
+            return;
+        };
+        vm.sprite_width = sprite.u_end * PHOTO_RESULT_TEXTURE_SIZE;
+        vm.sprite_height = sprite.v_end * PHOTO_RESULT_TEXTURE_SIZE;
+    }
+
+    fn prepare_result_best_shot(&mut self) {
+        let best = self.world.stage.find_best_shot();
+        if best < 0 {
+            return;
+        }
+        let Some(photo_loaded) = self.photo_loaded else {
+            return;
+        };
+        let script = best * PHOTO_ANM_CAPTURE_DISPLAY_STRIDE + PHOTO_ANM_CAPTURE_RESULT_OFFSET;
+        let id = self
+            .world
+            .anm
+            .create_vm_variant0(photo_loaded, script, 0);
+        self.result_photo_vm = id;
+        self.set_result_photo_size(id);
+        if let Some(&captured_id) = self.world.stage.captured_photo_vms.get(best as usize)
+            && captured_id != 0
+        {
+            self.world
+                .anm
+                .set_pending_interrupt(captured_id, PHOTO_CAPTURE_DISPLAY_PULSE);
+        }
+        self.result_photo_cursor = best;
+        let limit = self.world.player.camera.get_photo_limit();
+        if best < limit {
+            self.result_photo_count = limit;
+            for index in 0..limit.max(0) as usize {
+                if let Some(&captured_id) =
+                    self.world.stage.captured_photo_vms.get(index)
+                    && captured_id != 0
+                {
+                    self.world
+                        .anm
+                        .set_vm_flag_by_id(captured_id, F_FLAG28, true);
+                }
+            }
+        }
+    }
+
+    fn update_result_photo_carousel(&mut self) {
+        if self.result_photo_count <= 0 || self.result_photo_cursor < 0 {
+            return;
+        }
+        let limit = self.result_photo_count;
+        if self.result_photo_cursor >= limit {
+            return;
+        }
+        let mut direction = 0i32;
+        let previous = self.result_photo_cursor;
+        if self.menu_nav() & LEFT != 0 {
+            self.result_photo_cursor = (self.result_photo_cursor + limit - 1) % limit;
+            direction = -1;
+        }
+        if self.menu_nav() & RIGHT != 0 {
+            self.result_photo_cursor = (self.result_photo_cursor + 1) % limit;
+            direction = 1;
+        }
+        if self.result_photo_cursor != previous && direction != 0 {
+            let old_id = self.result_photo_vm;
+            let exit_interrupt = if direction <= 0 {
+                PHOTO_RESULT_PREVIEW_EXIT_LEFT + 1
+            } else {
+                PHOTO_RESULT_PREVIEW_EXIT_LEFT
+            };
+            if old_id != 0 {
+                self.world
+                    .anm
+                    .set_pending_interrupt(old_id, exit_interrupt);
+            }
+            if self.result_photo_transition_vm != 0 {
+                self.world
+                    .anm
+                    .mark_for_deletion(self.result_photo_transition_vm);
+            }
+            self.result_photo_transition_vm = old_id;
+            if let Some(photo_loaded) = self.photo_loaded {
+                let script = self.result_photo_cursor
+                    * PHOTO_ANM_CAPTURE_DISPLAY_STRIDE
+                    + PHOTO_ANM_CAPTURE_RESULT_OFFSET;
+                let id = self
+                    .world
+                    .anm
+                    .create_vm_variant0(photo_loaded, script, 0);
+                self.result_photo_vm = id;
+                self.set_result_photo_size(id);
+                let enter_interrupt = if direction > 0 {
+                    PHOTO_RESULT_PREVIEW_ENTER_FROM_LEFT + 1
+                } else {
+                    PHOTO_RESULT_PREVIEW_ENTER_FROM_LEFT
+                };
+                self.world
+                    .anm
+                    .set_pending_interrupt(id, enter_interrupt);
+            }
+            if let Some(&previous_id) = self
+                .world
+                .stage
+                .captured_photo_vms
+                .get(previous as usize)
+                && previous_id != 0
+            {
+                self.world
+                    .anm
+                    .set_pending_interrupt(previous_id, PHOTO_CAPTURE_DISPLAY_RESTORE);
+            }
+            if let Some(&new_id) = self
+                .world
+                .stage
+                .captured_photo_vms
+                .get(self.result_photo_cursor as usize)
+                && new_id != 0
+            {
+                self.world
+                    .anm
+                    .set_pending_interrupt(new_id, PHOTO_CAPTURE_DISPLAY_PULSE);
+            }
+            self.play_cue(SOUND_MOVE_MENU);
+        }
+        if self.input.pressed & KEY_S != 0 {
+            let photo_index = self.result_photo_cursor;
+            let Some(slot) = self.world.stage.slots.get(photo_index as usize).cloned() else {
+                return;
+            };
+            let Some(pixels) =
+                Some(self.world.stage.capture_photo_pixels(photo_index, 3))
+            else {
+                return;
+            };
+            let score_index = self.world.best_shot_index;
+            if let Some(entry) = self.world.save_data.score_entries.get_mut(score_index) {
+                entry.score_breakdown = slot.score_breakdown;
+                entry.best_shot_slow_rate = slot.slow_rate;
+                entry.capture_time = slot.timestamp;
+                if entry.record_header.magic == 0 {
+                    entry.record_header.magic = SCENE_SCORE_RECORD_MAGIC;
+                    entry.record_header.version = SCENE_SCORE_RECORD_VERSION;
+                    entry.record_header.size = SCENE_SCORE_RECORD_SIZE as u32;
+                    entry.index = score_index as i32;
+                }
+            }
+            let scene = SCENE_DEFINITIONS
+                .get(self.world.scene_index)
+                .copied()
+                .unwrap_or(SCENE_DEFINITIONS[0]);
+            let rec = &mut self.world.save_data.best_shot_records[score_index];
+            rec.valid = 1;
+            rec.magic = crate::formats::score::RESULT_BEST_SHOT_FILE_MAGIC;
+            rec.payload_format =
+                crate::formats::score::RESULT_BEST_SHOT_PAYLOAD_COMMENT_AND_COMPRESSED_PIXELS;
+            rec.writer_game_version =
+                crate::formats::score::RESULT_BEST_SHOT_WRITER_GAME_VERSION_102A;
+            rec.bytes_per_pixel = crate::formats::score::RESULT_BEST_SHOT_BGR24_BYTES;
+            rec.width = slot.width as u16;
+            rec.height = slot.height as u16;
+            rec.score = slot.score;
+            rec.group = (scene.group + 1) as u16;
+            rec.scene = (scene.scene + 1) as u16;
+            rec.slow_rate = slot.slow_rate;
+            rec.comment = slot.comment.clone();
+            rec.photo_index = photo_index;
+            rec.pixel_data = Some(pixels);
+            self.save_progress();
+            self.play_cue(SOUND_TAKE_PHOTO);
+            self.result_notification_timer = 120;
+        }
+    }
+
     fn step_result(&mut self) {
         if self.pause_loaded.is_none() || self.result_kind == 0 {
             self.step_result_fallback();
@@ -3769,6 +3976,9 @@ impl Running {
         }
         if self.menu_nav() & DOWN != 0 {
             self.move_result_cursor(1);
+        }
+        if self.result_kind == 3 || self.result_kind == RESULT_NON_RECORD_PHOTO_MENU_KIND {
+            self.update_result_photo_carousel();
         }
         if self.input.pressed & (ENTER | PHOTO) == 0 {
             return;
@@ -4396,7 +4606,7 @@ impl Running {
                     .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
                 return;
             }
-            if self.result_kind == 3 || self.result_kind == RESULT_NON_RECORD_PHOTO_MENU_KIND {
+            if self.result_kind == 3 {
                 self.world.ascii.strings.clear();
                 self.world.ascii.scale_x = 1.0;
                 self.world.ascii.scale_y = 1.0;
@@ -4428,14 +4638,24 @@ impl Running {
                         .map_or(0.0, |e| e.high_score_slow_rate);
                     let score = self.world.task.score;
                     let best_slot = self.world.stage.find_best_shot();
-                    let shot_score = if best_slot >= 0 {
+                    let current_photo = if self.result_photo_cursor >= 0 {
+                        self.result_photo_cursor
+                    } else {
+                        best_slot
+                    };
+                    let shot_score = if current_photo >= 0 {
                         self.world
                             .stage
                             .slots
-                            .get(best_slot as usize)
+                            .get(current_photo as usize)
                             .map_or(0, |slot| slot.score)
                     } else {
                         0
+                    };
+                    let shot_label = if current_photo == best_slot {
+                        "  Best Shot   "
+                    } else {
+                        "       Shot   "
                     };
                     let add = |ascii: &mut crate::core::ascii::AsciiManager,
                                x: f32,
@@ -4449,7 +4669,7 @@ impl Running {
                         &mut self.world.ascii,
                         RESULT_STATS_X,
                         RESULT_SHOT_SCORE_Y,
-                        format!("  Best Shot   {:06}", shot_score),
+                        format!("{}{:06}", shot_label, shot_score),
                         base_color,
                     );
                     add(
@@ -4486,7 +4706,7 @@ impl Running {
                     self.world.ascii.color = RESULT_NOTICE_COLOR;
                     self.world.ascii.add_string(
                         crate::core::types::Float3::new(RESULT_MESSAGE_X, RESULT_MESSAGE_Y, 0.0),
-                        "Replay Saved!",
+                        "BestShot was overwrited!",
                     );
                     self.result_notification_timer -= 1;
                 }
