@@ -281,59 +281,59 @@ impl Background {
         distance > radius || distance < BACKGROUND_CULL_NEAR_DEPTH
     }
 
-    /// `Background::RenderObjects` (0x402?).
+    /// `Background::RenderObjects` (0x402A80): draw each placed stage
+    /// object instance whose object mode matches, once per instance.
     pub fn render_objects(&mut self, mode: i32, bundle: &mut AnmManager, rec: &mut Recorder) {
         self.publish_camera(bundle, false);
-        let mut vm_cursor = 0usize;
-        let object_count = self.objects.len();
-        for obj_idx in 0..object_count {
-            let instr_count = self.objects[obj_idx].instructions.len();
-            let base_vm = vm_cursor;
-            vm_cursor += instr_count;
-            let instances = self.instances.clone();
-            for instance in &instances {
-                if instance.object_index < 0 {
-                    break;
-                }
-                let obj_i = instance.object_index as usize;
-                if obj_i >= self.objects.len() {
-                    continue;
-                }
-                if self.objects[obj_i].mode != mode as i8 {
-                    continue;
-                }
-                let inst_pos = Float3::new(instance.position[0], instance.position[1], instance.position[2]);
-                if self.is_culled(&self.objects[obj_i], inst_pos) {
-                    continue;
-                }
-                self.objects[obj_i].flags |= BACKGROUND_PASSED_DRAW_CULL_FLAG;
-                for (k, instr) in self.objects[obj_i].instructions.iter().enumerate() {
-                    let _ = k;
-                    let vm_idx = instr.vm_index;
-                    if let Some(vm) = self.object_vms.get_mut(vm_idx) {
-                        if vm.render_mode() >= 4 {
-                            vm.position_offset = Float3::new(
-                                instr.position.x + instance.position[0],
-                                instr.position.y + instance.position[1],
-                                instr.position.z + instance.position[2],
-                            );
-                            if instr.size_override.x != 0.0
-                                && let Some(sprite) = vm.loaded_sprite
-                            {
-                                vm.scale_x = instr.size_override.x / sprite.width.max(1.0);
-                            }
-                            if instr.size_override.y != 0.0
-                                && let Some(sprite) = vm.loaded_sprite
-                            {
-                                vm.scale_y = instr.size_override.y / sprite.height.max(1.0);
-                            }
+        let instances = self.instances.clone();
+        for instance in &instances {
+            if instance.object_index < 0 {
+                break;
+            }
+            let obj_i = instance.object_index as usize;
+            let Some(object) = self.objects.get(obj_i) else {
+                continue;
+            };
+            if object.mode != mode as i8 {
+                continue;
+            }
+            let inst_pos = Float3::new(
+                instance.position[0],
+                instance.position[1],
+                instance.position[2],
+            );
+            if self.is_culled(object, inst_pos) {
+                continue;
+            }
+            self.objects[obj_i].flags |= BACKGROUND_PASSED_DRAW_CULL_FLAG;
+            let instruction_count = self.objects[obj_i].instructions.len();
+            for instr_idx in 0..instruction_count {
+                let (vm_index, position, size_override) = {
+                    let instr = &self.objects[obj_i].instructions[instr_idx];
+                    (instr.vm_index, instr.position, instr.size_override)
+                };
+                if let Some(vm) = self.object_vms.get_mut(vm_index) {
+                    if vm.render_mode() >= 4 {
+                        vm.position_offset = Float3::new(
+                            position.x + instance.position[0],
+                            position.y + instance.position[1],
+                            position.z + instance.position[2],
+                        );
+                        if size_override.x != 0.0
+                            && let Some(sprite) = vm.loaded_sprite
+                        {
+                            vm.scale_x = size_override.x / sprite.width.max(1.0);
                         }
-                        bundle.fog_enabled = vm.render_mode() == 8;
-                        bundle.draw_external_vm(vm, rec);
+                        if size_override.y != 0.0
+                            && let Some(sprite) = vm.loaded_sprite
+                        {
+                            vm.scale_y = size_override.y / sprite.height.max(1.0);
+                        }
                     }
+                    bundle.fog_enabled = vm.render_mode() == 8;
+                    bundle.draw_external_vm(vm, rec);
                 }
             }
-            let _ = base_vm;
         }
     }
 

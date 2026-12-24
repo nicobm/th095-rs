@@ -118,6 +118,22 @@ impl PhotoFrontManager {
         }
     }
 
+    /// Show the DEMO PLAY badge for archive replay playback (created during
+    /// front-HUD initialization in the original).
+    pub fn show_demo_badge(&mut self, anm: &mut AnmManager) {
+        if self.demo_vm_id != 0 {
+            return;
+        }
+        let Some(front_anm) = self.front_anm else {
+            return;
+        };
+        self.demo_vm_id = anm.create_vm_variant0(
+            front_anm,
+            PHOTO_FRONT_SCRIPT_DEMO_PLAY,
+            ANM_DRAW_LAYER_FIRST_FULL_WINDOW,
+        );
+    }
+
     pub fn update(
         &mut self,
         anm: &mut AnmManager,
@@ -153,8 +169,10 @@ impl PhotoFrontManager {
         if py < PHOTO_FRONT_FADED_Y {
             alpha = PHOTO_FRONT_TIMER_ALPHA_FADED;
         } else if py < PHOTO_FRONT_OPAQUE_Y {
-            let v = ((py - PHOTO_FRONT_FADED_Y) * (PHOTO_FRONT_TIMER_ALPHA_OPAQUE as f32 - PHOTO_FRONT_TIMER_ALPHA_FADED as f32) / 64.0) as u32;
-            alpha = PHOTO_FRONT_TIMER_ALPHA_FADED + (v >> PHOTO_FRONT_FADE_BAND_SHIFT) as u8;
+            let v = (((py - PHOTO_FRONT_FADED_Y) as u32)
+                * u32::from(PHOTO_FRONT_TIMER_ALPHA_OPAQUE - PHOTO_FRONT_TIMER_ALPHA_FADED))
+                >> PHOTO_FRONT_FADE_BAND_SHIFT;
+            alpha = PHOTO_FRONT_TIMER_ALPHA_FADED + v as u8;
         }
         if self.timer_vms[PHOTO_FRONT_TIMER_HUNDREDS].primary_alpha_interpolation.duration == 0 {
             for vm in &mut self.timer_vms {
@@ -189,11 +207,12 @@ impl PhotoFrontManager {
         anm: &mut AnmManager,
         rec: &mut Recorder,
         task: &PhotoTask,
+        first_capture_frame: bool,
     ) {
         if task.gameplay_load_active {
             return;
         }
-        if !task.capture_active {
+        if !first_capture_frame {
             for vm in &self.timer_vms {
                 let mut vm = vm.clone();
                 anm.draw_external_vm(&mut vm, rec);

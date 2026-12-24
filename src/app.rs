@@ -878,6 +878,9 @@ impl Running {
             .copied()
             .unwrap_or(SCENE_DEFINITIONS[0]);
         self.world.ascii.reset_strings();
+        if self.world.stage.first_capture_frame {
+            return;
+        }
         let task = &self.world.task;
         let save = &self.world.save_data;
         let best = save
@@ -1847,6 +1850,7 @@ impl Running {
         self.start_scene_index_with_replay(scene_index, Some(replay));
         if self.screen == Screen::Playing {
             self.replay_attract = true;
+            self.world.front.show_demo_badge(&mut self.world.anm);
         }
     }
 
@@ -5104,7 +5108,9 @@ impl Running {
             });
         }
         let warning = self.world.update(&self.input, &mut self.recorder);
-        let _ = warning;
+        if let Some(urgent) = warning {
+            self.play_cue(if urgent { 0x24 } else { 0x1b });
+        }
         self.world.anm.update_primary();
         self.world.anm.update_secondary();
         if self.world.task.player_death_transition_complete

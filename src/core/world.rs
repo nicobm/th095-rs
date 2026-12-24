@@ -1926,13 +1926,14 @@ impl PhotoWorld {
         if !self.task.gameplay_load_active && !self.task.photo_transition_active {
             if let Some(card) = self.card.as_mut() {
                 let task = self.task.clone();
+                let first_capture_frame = self.stage.first_capture_frame;
                 let PhotoWorld {
                     anm,
                     player,
                     clear_color,
                     ..
                 } = self;
-                card.update(anm, &task, player, clear_color);
+                card.update(anm, &task, player, clear_color, first_capture_frame);
                 if card.state == 1 && card.timer.current > 40 {
                     self.card = None;
                 }
@@ -2029,10 +2030,11 @@ impl PhotoWorld {
         // Front countdown.
         {
             let task = self.task.clone();
+            let first_capture_frame = self.stage.first_capture_frame;
             let PhotoWorld {
                 front, anm, ..
             } = self;
-            front.draw(anm, rec, &task);
+            front.draw(anm, rec, &task, first_capture_frame);
         }
         // Screen effects (shutter pulse, fades and shakes).
         let mut effects: Vec<&ScreenEffect> = self.screen_effects.iter().collect();

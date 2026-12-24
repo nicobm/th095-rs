@@ -82,6 +82,7 @@ impl PhotoCardInfo {
         task: &PhotoTask,
         player: &PhotoPlayer,
         clear_color: &mut u32,
+        first_capture_frame: bool,
     ) {
         if task.gameplay_load_active || task.photo_transition_active {
             return;
@@ -100,7 +101,7 @@ impl PhotoCardInfo {
             *clear_color = 0;
         }
         let mut alpha = PHOTO_HUD_OPAQUE_ALPHA;
-        if task.capture_active {
+        if first_capture_frame {
             if let Some(vm) = anm.get_vm_mut(self.background_vm_id) {
                 vm.flags &= !crate::core::anm::F_DRAW_ENABLED;
             }
@@ -117,10 +118,10 @@ impl PhotoCardInfo {
             if player.player_position.y < PHOTO_HUD_DIMMED_Y {
                 alpha = PHOTO_HUD_DIMMED_ALPHA;
             } else if player.player_position.y < PHOTO_HUD_OPAQUE_Y {
-                alpha = PHOTO_HUD_DIMMED_ALPHA
-                    + (((player.player_position.y - PHOTO_HUD_DIMMED_Y)
-                        * (PHOTO_HUD_OPAQUE_ALPHA as f32 - PHOTO_HUD_DIMMED_ALPHA as f32)
-                        / 64.0) as u32 >> 6) as u8;
+                let v = (((player.player_position.y - PHOTO_HUD_DIMMED_Y) as u32)
+                    * u32::from(PHOTO_HUD_OPAQUE_ALPHA - PHOTO_HUD_DIMMED_ALPHA))
+                    >> 6;
+                alpha = PHOTO_HUD_DIMMED_ALPHA + v as u8;
             }
         }
         if let Some(vm) = anm.get_vm_mut(self.background_vm_id) {
