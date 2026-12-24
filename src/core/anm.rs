@@ -3391,7 +3391,7 @@ impl AnmManager {
             self.screen_shake_x = 0.0;
             self.screen_shake_y = 0.0;
         }
-        if layer == 15 || layer == 16 || layer == 19 {
+        if matches!(layer, 7 | 8 | 15 | 16 | 19) {
             self.active_camera = None;
         }
         let Some(slots) = self.draw_layers.get(layer).cloned() else {

@@ -1363,8 +1363,11 @@ impl Running {
                 input_stream_size: 0,
                 fps_stream_size: 0,
             },
+            fps_samples: vec![
+                60;
+                recording.frames.len().div_ceil(30)
+            ],
             frames: recording.frames,
-            fps_samples: Vec::new(),
         })
     }
 
@@ -4152,6 +4155,23 @@ impl Running {
                 self.draw_pause_overlay();
             }
         } else {
+            if let Some(replay) = &self.replay_playback {
+                let sample_index = self.replay_frame.saturating_sub(1) / 30;
+                let fps = replay.fps_samples.get(sample_index).copied().unwrap_or(0);
+                let color = if i32::from(fps) < 30 {
+                    0xff50_50ff
+                } else if i32::from(fps) < 50 {
+                    0xffa0_a0ff
+                } else {
+                    0xffff_ffff
+                };
+                self.world.ascii.color = color;
+                self.world.ascii.add_string(
+                    crate::core::types::Float3::new(485.0, 452.0, 0.0),
+                    format!("{fps:3}"),
+                );
+                self.world.ascii.color = 0xffff_ffff;
+            }
             self.world.draw_playing_world(&mut self.recorder);
         }
         let transition_capture = matches!(
