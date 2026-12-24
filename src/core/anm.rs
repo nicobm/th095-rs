@@ -2292,6 +2292,13 @@ impl AnmManager {
         self.draw_vm(vm, rec);
     }
 
+    pub fn execute_script_by_id(&mut self, id: u32) -> i32 {
+        let Some(slot) = self.find_vm_slot(id) else {
+            return 1;
+        };
+        self.execute_script(slot)
+    }
+
     pub fn execute_script(&mut self, slot: usize) -> i32 {
         if slot >= self.vms.len() || !self.vms[slot].used {
             return 1;

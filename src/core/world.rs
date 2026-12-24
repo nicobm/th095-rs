@@ -1761,6 +1761,29 @@ impl PhotoWorld {
             self.frame_counter = self.frame_counter.wrapping_add(1);
             return warning;
         }
+        // PhotoGameTask::Update executes scripts for captured-photo VMs when
+        // the last-photo transition completes, then returns BREAK before the
+        // stage/ANM/background/player/enemy callbacks.
+        if self.task.result_screen_active
+            || self.task.player_death_transition_complete
+            || self.task.photo_limit_transition_complete
+        {
+            if self.task.photo_limit_transition_complete {
+                let limit = self
+                    .player
+                    .camera
+                    .get_photo_limit()
+                    .clamp(0, self.stage.captured_photo_vms.len() as i32)
+                    as usize;
+                for index in 0..limit {
+                    let id = self.stage.captured_photo_vms[index];
+                    if id != 0 {
+                        self.anm.execute_script_by_id(id);
+                    }
+                }
+            }
+            return warning;
+        }
         let _ = PHOTO_CAMERA_DISABLED;
         let _ = PHOTO_PLAYER_DEATH_GAME_SPEED;
         let _ = PHOTO_ENEMY_ECL_TIMER_WORD_UNSET;

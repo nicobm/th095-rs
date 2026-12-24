@@ -1477,6 +1477,36 @@ impl Running {
         }
         let id = self.world.anm.create_vm_variant0(loaded, script, 0);
         self.result_vms[slot] = id;
+        // Reference result-screen VMs are updated by ResultScreen::Update while
+        // the main gameplay ANM manager is frozen (PhotoGameTask returns BREAK).
+        if id != 0 {
+            self.world.anm.set_vm_flag_by_id(id, F_FLAG28, true);
+        }
+    }
+
+    fn finish_result_vms(&mut self) {
+        for id in std::mem::take(&mut self.result_vms) {
+            if id != 0 {
+                self.world.anm.mark_for_deletion(id);
+            }
+        }
+        if self.result_photo_vm != 0 {
+            self.world.anm.mark_for_deletion(self.result_photo_vm);
+        }
+        if self.result_photo_transition_vm != 0 {
+            self.world.anm.mark_for_deletion(self.result_photo_transition_vm);
+        }
+        self.result_photo_vm = 0;
+        self.result_photo_transition_vm = 0;
+    }
+
+    /// Rebuild draw layers with main-manager gameplay VMs frozen while the
+    /// result screen's bypass VMs (and success-result captured photos) run.
+    fn refresh_result_anm_layers(&mut self) {
+        self.world.anm.suppress_vm_update = true;
+        self.world.anm.suppress_vm_draw = false;
+        self.world.anm.update_primary();
+        self.world.anm.update_secondary();
     }
 
     fn update_result_selection(&mut self, first: usize, count: usize, selected: usize) {
@@ -1505,6 +1535,8 @@ impl Running {
             self.menu_selection = 0;
             return;
         }
+        self.world.task.result_screen_active = true;
+        self.world.task.reset_fps_sample = true;
         self.result_vms = [0; RESULT_VM_COUNT];
         self.capture_result_background();
         self.create_result_vm(RESULT_VM_PAUSE_CAPTURE, PAUSE_SCRIPT_PAUSE_CAPTURE);
@@ -1519,16 +1551,20 @@ impl Running {
         self.menu_selection = 0;
         self.result_flow = 0;
         self.screen = Screen::Paused;
+        self.refresh_result_anm_layers();
     }
 
     fn finish_pause_resume(&mut self) {
-        for &id in &self.result_vms {
+        for id in self.result_vms.iter().copied() {
             if id != 0 {
                 self.world.anm.set_pending_interrupt(id, PAUSE_INTERRUPT_FADE_OUT);
             }
         }
-        self.result_vms = [0; RESULT_VM_COUNT];
+        self.finish_result_vms();
         self.result_kind = 0;
+        self.result_flow = 0;
+        self.world.task.result_screen_active = false;
+        self.world.anm.suppress_vm_update = false;
         crate::core::timer::set_anm_game_speed(self.saved_game_speed);
         self.screen = Screen::Playing;
         self.menu_selection = 0;
@@ -1565,6 +1601,8 @@ impl Running {
     fn enter_result(&mut self) {
         self.saved_game_speed = crate::core::timer::anm_game_speed();
         crate::core::timer::set_anm_game_speed(1.0);
+        self.world.task.result_screen_active = true;
+        self.world.task.reset_fps_sample = true;
         let playback = self.replay_playback.is_some();
         let replay_restart = self.replay_playback.clone();
         let success = self.world.task.photo_limit_transition_complete
@@ -1680,6 +1718,9 @@ impl Running {
         }
         if self.pause_loaded.is_some() && success {
             self.prepare_result_best_shot();
+        }
+        if self.pause_loaded.is_some() && self.result_kind != 0 {
+            self.refresh_result_anm_layers();
         }
         self.screen = Screen::Result;
         log::info!(
@@ -3858,6 +3899,9 @@ impl Running {
             .anm
             .create_vm_variant0(photo_loaded, script, 0);
         self.result_photo_vm = id;
+        if id != 0 {
+            self.world.anm.set_vm_flag_by_id(id, F_FLAG28, true);
+        }
         self.set_result_photo_size(id, best);
         if let Some(&captured_id) = self.world.stage.captured_photo_vms.get(best as usize)
             && captured_id != 0
@@ -3928,6 +3972,9 @@ impl Running {
                     .anm
                     .create_vm_variant0(photo_loaded, script, 0);
                 self.result_photo_vm = id;
+                if id != 0 {
+                    self.world.anm.set_vm_flag_by_id(id, F_FLAG28, true);
+                }
                 self.set_result_photo_size(id, self.result_photo_cursor);
                 let enter_interrupt = if direction > 0 {
                     PHOTO_RESULT_PREVIEW_ENTER_FROM_LEFT + 1
@@ -5188,18 +5235,19 @@ impl Running {
         let previous_screen = self.screen;
         self.poll_input();
         if !matches!(self.screen, Screen::Playing | Screen::Paused) {
-            self.world.anm.suppress_vm_update = false;
-            self.world.anm.suppress_vm_draw = false;
-            self.world.anm.update_primary();
-            self.world.anm.update_secondary();
+            if self.screen == Screen::Result && self.result_kind != 0 {
+                self.refresh_result_anm_layers();
+            } else {
+                self.world.anm.suppress_vm_update = false;
+                self.world.anm.suppress_vm_draw = false;
+                self.world.anm.update_primary();
+                self.world.anm.update_secondary();
+            }
             if self.title_loaded.is_some() {
                 self.sync_title_backgrounds();
             }
         } else if self.screen == Screen::Paused && self.result_kind != 0 {
-            self.world.anm.suppress_vm_update = false;
-            self.world.anm.suppress_vm_draw = false;
-            self.world.anm.update_primary();
-            self.world.anm.update_secondary();
+            self.refresh_result_anm_layers();
         }
         match self.screen {
             Screen::Title => self.step_title(),
