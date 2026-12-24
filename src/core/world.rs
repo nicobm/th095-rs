@@ -1732,6 +1732,16 @@ impl PhotoWorld {
         input: &crate::core::input::InputBinding,
         rec: &mut Recorder,
     ) -> Option<bool> {
+        // Chain calc priority 2: screen effects advance before the task and
+        // gameplay subsystems, so effects registered this frame tick next frame.
+        let screen_task = self.task.clone();
+        let mut shake = (0.0f32, 0.0f32);
+        for effect in &mut self.screen_effects {
+            let rng = &mut self.anm.rng;
+            effect.update(rng, &screen_task, &mut shake, self.screen_effect_counter);
+        }
+        self.screen_effects.retain(|e| !e.done);
+        self.playfield_shake = shake;
         let completion_before = self.task.completion_timer.current;
         let warning = self.task.update(input, false);
         if completion_before > 0 && self.task.completion_timer.current <= 0 {
@@ -1844,18 +1854,23 @@ impl PhotoWorld {
             self.stage.flash_requested = false;
         }
 
-        let frozen = self.task.capture_active || self.task.captured_photo_active;
-        if !frozen && self.task.player_death_transition_complete {
-            // Gameplay is ending; keep timers moving only.
-        } else if !frozen {
-            self.update_player(input);
-        }
+        // Chain calc priority 9: execute manager-owned ANM scripts after the
+        // stage pipeline and before background/player/enemy updates.
+        self.anm.update_primary();
+        self.anm.update_secondary();
+
         if !self.task.capture_active
             && !self.task.captured_photo_active
             && !self.task.photo_transition_active
         {
             let task = self.task.clone();
             self.background.update(&mut self.anm, &task);
+        }
+        let frozen = self.task.capture_active || self.task.captured_photo_active;
+        if !frozen && self.task.player_death_transition_complete {
+            // Gameplay is ending; keep timers moving only.
+        } else if !frozen {
+            self.update_player(input);
         }
         if !self.task.capture_active
             && !self.task.captured_photo_active
@@ -1938,18 +1953,130 @@ impl PhotoWorld {
             } = self;
             front.update(anm, &task, player);
         }
-        // Screen effects update and retire.
-        let task = self.task.clone();
-        let mut shake = (0.0f32, 0.0f32);
-        for effect in &mut self.screen_effects {
-            let rng = &mut self.anm.rng;
-            effect.update(rng, &task, &mut shake, self.screen_effect_counter);
-        }
-        self.screen_effects.retain(|e| !e.done);
-        self.playfield_shake = shake;
         self.frame_counter = self.frame_counter.wrapping_add(1);
         self.timestamp = self.timestamp.wrapping_add(1);
         warning
+    }
+
+    /// Reference gameplay draw-chain order with ANM layers interleaved
+    /// between subsystems, playfield shake active through layer 6, HUD ASCII
+    /// at its high-priority slot and screen effects last.
+    pub fn draw_playing_world(&mut self, rec: &mut Recorder) {
+        self.anm.screen_shake_x = self.playfield_shake.0;
+        self.anm.screen_shake_y = self.playfield_shake.1;
+        // Background high priority (chain draw priority 4).
+        {
+            let task = self.task.clone();
+            let PhotoWorld {
+                background,
+                anm,
+                ..
+            } = self;
+            background.publish_camera(anm, false);
+            background.draw_high_prio(anm, rec, &task);
+        }
+        // ANM layer 0 (priority 5).
+        self.anm.draw_layer(0, rec);
+        // Background low priority (priority 6): photo area masks.
+        {
+            let task = self.task.clone();
+            let PhotoWorld {
+                background, anm, ..
+            } = self;
+            background.draw_low_prio(anm, rec, &task);
+        }
+        // ANM layers 1-3 (priorities 7-9).
+        self.anm.draw_layer(1, rec);
+        self.anm.draw_layer(2, rec);
+        self.anm.draw_layer(3, rec);
+        // Enemies (priority 10).
+        {
+            let PhotoWorld {
+                enemies, anm, ..
+            } = self;
+            for group in &enemies.draw_groups {
+                for &slot in group {
+                    if let Some(enemy) = enemies.enemy_pool.get(slot) {
+                        let mut vm = enemy.vm.clone();
+                        vm.position_offset = photo_to_screen(enemy.position);
+                        anm.draw_external_vm(&mut vm, rec);
+                    }
+                }
+            }
+        }
+        // Player (priority 11).
+        {
+            let PhotoWorld { player, anm, .. } = self;
+            player.draw_player(anm, rec);
+        }
+        // ANM layer 4 (priority 12).
+        self.anm.draw_layer(4, rec);
+        // Photo effects/lasers (priority 13).
+        {
+            let PhotoWorld { effects, anm, .. } = self;
+            effects.draw(anm, rec);
+        }
+        // Bullets (priority 14).
+        {
+            let PhotoWorld { bullets, anm, .. } = self;
+            bullets.draw(anm, rec);
+        }
+        // ANM layer 5 (priority 15).
+        self.anm.draw_layer(5, rec);
+        // Items (priority 16).
+        {
+            let PhotoWorld { items, anm, .. } = self;
+            items.draw(anm, rec);
+        }
+        // ANM layer 6 (priority 17) clears the playfield shake.
+        self.anm.draw_layer(6, rec);
+        // Camera viewfinder (priority 18).
+        {
+            let task = self.task.clone();
+            let PhotoWorld { player, anm, .. } = self;
+            player.camera.draw(anm, rec, &task);
+        }
+        // Photo card draw callback is a no-op.
+        // Front countdown (priority 20).
+        {
+            let task = self.task.clone();
+            let first_capture_frame = self.stage.first_capture_frame;
+            let PhotoWorld {
+                front, anm, ..
+            } = self;
+            front.draw(anm, rec, &task, first_capture_frame);
+        }
+        // ASCII high priority: HUD strings (priority 21).
+        {
+            let PhotoWorld { ascii, anm, .. } = self;
+            ascii.draw_gui_strings_queue(anm, rec);
+        }
+        // ANM layers 7-8 (priorities 24-25).
+        self.anm.draw_layer(7, rec);
+        self.anm.draw_layer(8, rec);
+        // Photo stage overlay and score display (priority 26).
+        {
+            let task = self.task.clone();
+            let saved_best_score = self
+                .save_data
+                .score_entries
+                .get(self.best_shot_index)
+                .map_or(0, |entry| entry.score_breakdown.final_score);
+            let PhotoWorld { stage, anm, .. } = self;
+            stage.draw(anm, rec, &task, saved_best_score);
+        }
+        // ASCII low priority strings (priority 28).
+        {
+            let PhotoWorld { ascii, anm, .. } = self;
+            ascii.draw_strings_queue(anm, rec);
+        }
+        // Screen effects (priority 29).
+        let mut effects: Vec<&ScreenEffect> = self.screen_effects.iter().collect();
+        effects.sort_by_key(|effect| effect.draw_priority);
+        for effect in effects {
+            effect.draw(rec);
+        }
+        let _ = self.clear_color;
     }
 
     pub fn draw_world(&mut self, rec: &mut Recorder) {
@@ -2016,8 +2143,13 @@ impl PhotoWorld {
         // Photo stage overlay and score display.
         {
             let task = self.task.clone();
+            let saved_best_score = self
+                .save_data
+                .score_entries
+                .get(self.best_shot_index)
+                .map_or(0, |entry| entry.score_breakdown.final_score);
             let PhotoWorld { stage, anm, .. } = self;
-            stage.draw(anm, rec, &task);
+            stage.draw(anm, rec, &task, saved_best_score);
         }
         // Front countdown.
         {

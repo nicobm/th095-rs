@@ -4114,17 +4114,17 @@ impl Running {
             self.recorder.clear(Rect::FULL, clear);
         }
         self.add_hud();
-        self.world.draw_world(&mut self.recorder);
-        for layer in 0..9 {
-            self.world.anm.draw_layer(layer, &mut self.recorder);
-        }
-        self.world
-            .ascii
-            .draw_gui_strings_queue(&mut self.world.anm, &mut self.recorder);
-        self.world
-            .ascii
-            .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
         if show_overlay {
+            self.world.draw_world(&mut self.recorder);
+            for layer in 0..9 {
+                self.world.anm.draw_layer(layer, &mut self.recorder);
+            }
+            self.world
+                .ascii
+                .draw_gui_strings_queue(&mut self.world.anm, &mut self.recorder);
+            self.world
+                .ascii
+                .draw_strings_queue(&mut self.world.anm, &mut self.recorder);
             if self.result_kind == 1 && self.pause_loaded.is_some() {
                 for layer in 0..9 {
                     self.world.anm.draw_layer(layer, &mut self.recorder);
@@ -4132,6 +4132,8 @@ impl Running {
             } else {
                 self.draw_pause_overlay();
             }
+        } else {
+            self.world.draw_playing_world(&mut self.recorder);
         }
         let transition_capture = matches!(
             self.world.player.mode,
@@ -5108,8 +5110,6 @@ impl Running {
         if let Some(urgent) = warning {
             self.play_cue(if urgent { 0x24 } else { 0x1b });
         }
-        self.world.anm.update_primary();
-        self.world.anm.update_secondary();
         if self.world.task.player_death_transition_complete
             || self.world.task.photo_limit_transition_complete
             || self.world.task.result_screen_active

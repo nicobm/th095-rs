@@ -671,8 +671,8 @@ impl Default for AnmVm {
             beginning_of_script: 0,
             current_instruction: None,
             loaded_sprite: None,
-            glyph_width: 0x10,
-            glyph_height: 0x10,
+            glyph_width: 0,
+            glyph_height: 0,
             drawn_text: None,
             drawn_text_color: 0xffff_ffff,
             drawn_text_align: 0,
@@ -2160,8 +2160,8 @@ impl AnmManager {
         slot_vm.vm.flags |= 0x40000000;
         slot_vm.vm.script_index = script_index as i16;
         slot_vm.vm.alternate_position = Float3::ZERO;
-        slot_vm.vm.glyph_height = 0x10;
-        slot_vm.vm.glyph_width = 0x10;
+        slot_vm.vm.glyph_height = 0;
+        slot_vm.vm.glyph_width = 0;
         slot_vm.vm.anm_file_index = file_index;
         self.set_and_execute_script_index(slot, loaded_id, script_index);
     }
@@ -2270,8 +2270,8 @@ impl AnmManager {
         vm.flags |= 0x40000000;
         vm.script_index = script_index as i16;
         vm.alternate_position = Float3::ZERO;
-        vm.glyph_height = 0x10;
-        vm.glyph_width = 0x10;
+        vm.glyph_height = 0;
+        vm.glyph_width = 0;
         vm.anm_file_index = file_index;
         vm.anm_file = Some(loaded_id);
         vm.flags &= !0x600;
@@ -3533,13 +3533,13 @@ impl AnmManager {
             + vm.alternate_position.y
             + self.screen_shake_y;
         let glyph_h = if vm.glyph_height == 0 {
-            16.0
+            15.0
         } else {
             f32::from(vm.glyph_height)
         };
         let scale = vm.scale_y.max(0.01) * glyph_h / 16.0;
         let glyph_w = if vm.glyph_width == 0 {
-            16.0
+            15.0
         } else {
             f32::from(vm.glyph_width)
         };

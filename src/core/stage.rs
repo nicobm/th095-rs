@@ -341,8 +341,8 @@ impl PhotoStage {
                 for div in [1000, 100, 10, 1] {
                     if value >= div || div == 1 {
                         self.push_display_vm(anm, photo_anm, display_pos, (value / div) % 10 + PHOTO_ANM_SPRITE_DIGIT_ZERO, row_delay);
-                        display_pos.x += PHOTO_SCORE_DIGIT_ADVANCE;
                     }
+                    display_pos.x += PHOTO_SCORE_DIGIT_ADVANCE;
                 }
             }
             display_pos.x = photo_pos_copy.x;
@@ -803,6 +803,7 @@ impl PhotoStage {
         anm: &mut AnmManager,
         rec: &mut crate::out::drawlist::Recorder,
         task: &PhotoTask,
+        saved_best_score: i32,
     ) {
         if task.gameplay_load_active {
             return;
@@ -824,7 +825,7 @@ impl PhotoStage {
                 let mut vm = slot.overlay_vms[layer].clone();
                 let color = if best_slot != photo {
                     PHOTO_OVERLAY_COLOR
-                } else if slot.score >= 0 {
+                } else if slot.score >= saved_best_score {
                     PHOTO_OVERLAY_RECORD_COLOR
                 } else {
                     PHOTO_OVERLAY_BEST_COLOR
