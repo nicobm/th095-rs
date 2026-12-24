@@ -1330,6 +1330,7 @@ impl Running {
                 if let Some(replay) = replay {
                     let seed = replay.input.rng_seed;
                     self.world.anm.rng = crate::core::rng::Rng::seeded(seed);
+                    self.world.task.replay_mode = ReplayMode::Playback;
                     self.replay_playback = Some(replay);
                     self.replay_frame = 0;
                     self.replay_recording = None;
@@ -5314,6 +5315,10 @@ impl Running {
     }
 
     fn step_playing(&mut self) {
+        if self.replay_attract && self.input.current & DEMO_INTERRUPT != 0 {
+            self.return_to_title();
+            return;
+        }
         if self.world.task.capture_active || self.world.stage.capturing {
             if let Ok(img) = self.gfx.read_frame() {
                 self.world.last_frame_width = img.width();
@@ -5360,7 +5365,11 @@ impl Running {
             || self.world.task.photo_limit_transition_complete
             || self.world.task.result_screen_active
         {
-            self.enter_result();
+            if self.replay_attract {
+                self.return_to_title();
+            } else {
+                self.enter_result();
+            }
         }
     }
 
