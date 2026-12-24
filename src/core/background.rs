@@ -408,7 +408,7 @@ impl Background {
                 BACKGROUND_START_LOOK_AT_Z,
             ),
             camera_up: Float3::new(0.0, 1.0, 0.0),
-            field_of_view: f32::to_radians(60.0),
+            field_of_view: std::f32::consts::FRAC_PI_6,
             camera_forward: Float3::ZERO,
             clear_color: 0,
             photo_color: 0,
