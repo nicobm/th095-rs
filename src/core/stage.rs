@@ -8,7 +8,8 @@ use crate::core::front::{
 };
 use crate::core::player::{
     PHOTO_ANM_SPRITE_DIGIT_ZERO, PHOTO_ANM_SCRIPT_CAPTURE_SCORE_DIGIT,
-    PHOTO_ANM_SCRIPT_SCORE_BREAKDOWN, PhotoPlayer, photo_to_screen, rotate,
+    PHOTO_ANM_SCRIPT_SCORE_BREAKDOWN, PLAYFIELD_SCREEN_BOTTOM, PLAYFIELD_SCREEN_LEFT,
+    PLAYFIELD_SCREEN_RIGHT, PLAYFIELD_SCREEN_TOP, PhotoPlayer, photo_to_screen, rotate,
 };
 use crate::core::screen_effect::{ScreenEffect, ScreenEffectType};
 use crate::core::task::{PhotoTask, ReplayMode};
@@ -506,48 +507,47 @@ impl PhotoStage {
         if self.capturing {
             match self.capture_frame {
                 PHOTO_CAPTURE_TEXTURE_FRAME => {
-                    let screen = photo_to_screen(self.capture.position);
                     let slot = self.capture.slot;
                     self.blank_capture = self.capture.width <= 0;
-                    let (cap_w, cap_h) = if self.blank_capture {
-                        (PHOTO_BLANK_CAPTURE_WIDTH, PHOTO_BLANK_CAPTURE_HEIGHT)
+                    let rect = if self.blank_capture {
+                        self.capture.width = PHOTO_BLANK_CAPTURE_WIDTH;
+                        self.capture.height = PHOTO_BLANK_CAPTURE_HEIGHT;
+                        None
                     } else {
-                        let source_left = screen.x as i32
-                            - (self.capture.width - PHOTO_CAPTURE_BORDER_BOTH_SIDES) / 2;
-                        let right = source_left - PHOTO_CAPTURE_BORDER_BOTH_SIDES + self.capture.width;
-                        let top = screen.y as i32
-                            - (self.capture.height - PHOTO_CAPTURE_BORDER_BOTH_SIDES) / 2;
-                        let bottom = top - PHOTO_CAPTURE_BORDER_BOTH_SIDES + self.capture.height;
-                        let sl = source_left.max(crate::core::player::PHOTO_TARGET_MARKER_SIZE as i32 + 128);
-                        let r = right.min(128 + 384 - 1);
-                        let t = top.max(16);
-                        let b = bottom.min(16 + 448 - 1);
-                        let w = (r - sl + PHOTO_CAPTURE_BORDER_BOTH_SIDES).max(1);
-                        let h = (b - t + PHOTO_CAPTURE_BORDER_BOTH_SIDES).max(1);
-                        self.capture.width = w;
-                        self.capture.height = h;
-                        (w, h)
+                        let screen = photo_to_screen(self.capture.position);
+                        let rect = capture_source_rect(
+                            screen.x as i32,
+                            screen.y as i32,
+                            self.capture.width,
+                            self.capture.height,
+                        );
+                        self.capture.width = rect.width;
+                        self.capture.height = rect.height;
+                        Some(rect)
                     };
-                    let mut rgba = vec![0u8; (cap_w * cap_h * 4) as usize];
-                    if !self.blank_capture {
-                        // border white
-                        for y in 0..cap_h {
-                            for x in 0..cap_w {
-                                let border = x < PHOTO_CAPTURE_BORDER
-                                    || x >= cap_w - PHOTO_CAPTURE_BORDER
-                                    || y < PHOTO_CAPTURE_BORDER
-                                    || y >= cap_h - PHOTO_CAPTURE_BORDER;
-                                let idx = ((y * cap_w + x) * 4) as usize;
-                                if border {
-                                    rgba[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
-                                } else if let Some(frame) = last_frame_rgba {
-                                    if frame.len() >= (frame_width as usize * frame_height as usize * 4) {
-                                        let sx = (screen.x as i32 - cap_w / 2 + (x - PHOTO_CAPTURE_BORDER)).clamp(0, frame_width as i32 - 1);
-                                        let sy = (screen.y as i32 - cap_h / 2 + (y - PHOTO_CAPTURE_BORDER)).clamp(0, frame_height as i32 - 1);
-                                        let si = ((sy as u32 * frame_width + sx as u32) * 4) as usize;
-                                        rgba[idx..idx + 4].copy_from_slice(&frame[si..si + 4]);
-                                    }
-                                }
+                    let cap_w = self.capture.width;
+                    let cap_h = self.capture.height;
+                    let mut rgba = vec![0u8; (cap_w.max(0) * cap_h.max(0) * 4) as usize];
+                    for y in 0..cap_h.max(0) {
+                        for x in 0..cap_w.max(0) {
+                            let border = x < PHOTO_CAPTURE_BORDER
+                                || x >= cap_w - PHOTO_CAPTURE_BORDER
+                                || y < PHOTO_CAPTURE_BORDER
+                                || y >= cap_h - PHOTO_CAPTURE_BORDER;
+                            let idx = ((y * cap_w + x) * 4) as usize;
+                            if border {
+                                rgba[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
+                            } else if let Some(rect) = rect
+                                && let Some(frame) = last_frame_rgba
+                                && frame.len()
+                                    >= (frame_width as usize * frame_height as usize * 4)
+                            {
+                                let sx = (rect.left + x - PHOTO_CAPTURE_BORDER)
+                                    .clamp(0, frame_width as i32 - 1);
+                                let sy = (rect.top + y - PHOTO_CAPTURE_BORDER)
+                                    .clamp(0, frame_height as i32 - 1);
+                                let si = ((sy as u32 * frame_width + sx as u32) * 4) as usize;
+                                rgba[idx..idx + 4].copy_from_slice(&frame[si..si + 4]);
                             }
                         }
                     }
@@ -847,4 +847,60 @@ fn set_display_alpha(vm: &mut AnmVm, final_alpha: u8) {
     vm.primary_alpha_interpolation.initial = i32::from(initial);
     vm.primary_alpha_interpolation.final_value = i32::from(final_alpha);
     vm.primary_alpha_interpolation.timer.set_current(0);
+}
+
+/// Clamped source rectangle copied from the backbuffer into a capture slot.
+/// Matches `PhotoStage::Update` frame `PHOTO_CAPTURE_TEXTURE_FRAME`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CaptureSourceRect {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
+
+fn capture_source_rect(screen_x: i32, screen_y: i32, width: i32, height: i32) -> CaptureSourceRect {
+    let mut left = screen_x - (width - PHOTO_CAPTURE_BORDER_BOTH_SIDES) / 2;
+    let mut right = left - PHOTO_CAPTURE_BORDER_BOTH_SIDES + width;
+    if left < PLAYFIELD_SCREEN_LEFT {
+        left = PLAYFIELD_SCREEN_LEFT;
+    }
+    if right >= PLAYFIELD_SCREEN_RIGHT {
+        right = PLAYFIELD_SCREEN_RIGHT - 1;
+    }
+    let mut top = screen_y - (height - PHOTO_CAPTURE_BORDER_BOTH_SIDES) / 2;
+    let mut bottom = top - PHOTO_CAPTURE_BORDER_BOTH_SIDES + height;
+    if top < PLAYFIELD_SCREEN_TOP {
+        top = PLAYFIELD_SCREEN_TOP;
+    }
+    if bottom >= PLAYFIELD_SCREEN_BOTTOM {
+        bottom = PLAYFIELD_SCREEN_BOTTOM - 1;
+    }
+    CaptureSourceRect {
+        left,
+        top,
+        width: right - left + PHOTO_CAPTURE_BORDER_BOTH_SIDES,
+        height: bottom - top + PHOTO_CAPTURE_BORDER_BOTH_SIDES,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_source_rect_clamps_to_playfield() {
+        assert_eq!(
+            capture_source_rect(320, 240, 256, 192),
+            CaptureSourceRect { left: 195, top: 147, width: 256, height: 192 }
+        );
+        assert_eq!(
+            capture_source_rect(140, 30, 256, 192),
+            CaptureSourceRect { left: 128, top: 16, width: 143, height: 113 }
+        );
+        assert_eq!(
+            capture_source_rect(500, 450, 256, 192),
+            CaptureSourceRect { left: 375, top: 357, width: 142, height: 112 }
+        );
+    }
 }

@@ -4132,6 +4132,14 @@ impl Running {
                 self.draw_pause_overlay();
             }
         }
+        let transition_capture = matches!(
+            self.world.player.mode,
+            crate::core::player::PHOTO_PLAYER_MODE_DEATH_TRANSITION
+                | crate::core::player::PHOTO_PLAYER_MODE_PHOTO_LIMIT_TRANSITION
+        );
+        self.gfx.set_capture_needed(
+            self.world.task.capture_active || self.world.stage.capturing || transition_capture,
+        );
         if let Err(e) = self.gfx.render(&self.recorder) {
             log::error!("render failed: {e:#}");
         }
