@@ -473,6 +473,12 @@ impl PhotoStage {
         let Some(photo_anm) = self.anm else {
             return;
         };
+        for slot in &mut self.slots {
+            for layer in 0..PHOTO_STAGE_SLOT_LAYER_COUNT {
+                anm.execute_standalone_vm(&mut slot.primary_vms[layer]);
+                anm.execute_standalone_vm(&mut slot.overlay_vms[layer]);
+            }
+        }
         if self.capture.entry_vms[0] == 0
             && player.camera.photo_limit > 0
             && let Some(front_anm) = self.front_anm
@@ -494,14 +500,6 @@ impl PhotoStage {
                     target,
                     0,
                 );
-            }
-        }
-        for slot in &mut self.slots {
-            for vm in &mut slot.primary_vms {
-                anm.execute_standalone_vm(vm);
-            }
-            for vm in &mut slot.overlay_vms {
-                anm.execute_standalone_vm(vm);
             }
         }
         if self.capturing {

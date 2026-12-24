@@ -630,6 +630,7 @@ impl ResultSaveData {
         let pixel_len =
             rec.width as usize * rec.height as usize * rec.bytes_per_pixel as usize;
         let (comment, payload) = if rec.payload_format == 1 {
+            rec.comment.fill(0);
             (None, &data[RESULT_BEST_SHOT_FILE_HEADER_SIZE..])
         } else {
             if data.len() < RESULT_BEST_SHOT_FILE_HEADER_WITH_COMMENT_SIZE {
