@@ -34,7 +34,7 @@ ScoreData	src/formats/score.rs;src/app.rs	verified	scoreth095.dat layout, encryp
 FileSystem	src/formats/crypt.rs;src/formats/checksum.rs;src/sources.rs;src/installer.rs	verified	THA1 archive source resolution, cipher transforms, checksum helpers and safe Rust file I/O
 HelpMenu	src/app.rs;src/render/text.rs	verified	Help page ANM texture loading, topic selection and original help page rendering
 PbgArchive	src/formats/archive.rs;src/formats/lzss.rs	verified	TH095 archive header parsing, entry lookup/decompression and release
-PhotoFront	src/core/front.rs;src/core/world.rs	ported	Countdown HUD digits, frame/title VMs, demo badge and fade alpha; wired in gameplay but without module-local tests
+PhotoFront	src/core/front.rs;src/core/world.rs	verified	Countdown HUD digits, frame/title VMs, demo badge, alpha fade band, timer fraction formatting and warning interrupts with module tests
 PhotoCardInfo	src/core/card.rs;src/core/world.rs	verified	Mission card banner VMs, XOR/SJIS text decode, intro/finish lifecycle and clear-color restore
 PhotoOverlay	src/core/stage.rs;src/core/world.rs	verified	Photo stage overlay VMs, slot ownership and draw coloring for record/best photos
 PbgFile	src/formats/archive.rs;src/sources.rs;src/installer.rs	verified	Archive-backed file reads, path resolution and manifest verification replace Win32 file handles
@@ -43,11 +43,11 @@ BestShot	src/formats/score.rs;src/core/stage.rs	verified	Best Shot file load, co
 AnmLoaded	src/core/anm.rs;src/formats/anm.rs	verified	Loaded ANM sprite selection and script initialization/execution
 UiCursor	src/app.rs	verified	Wrapping result/replay menu cursor move, push and pop semantics
 Runtime	src/core/rng.rs	verified	ZunMemory no-op destructor and TH095 RNG U16/U32/F32/signed draws
-ReplayScanWorker	src/app.rs	partial	Replay slot scanning is synchronous when refreshing the replay browser instead of a Win32 worker-thread lifecycle; externally observable slot data is preserved
+ReplayScanWorker	src/core/worker.rs	verified	Safe-Rust Start/Stop/RequestExit worker handshake and callback thread lifecycle replace the Win32 thread handle; browser slot loading remains synchronous
 Timer	src/core/timer.rs	verified	ZunTimer tick/add/set-current semantics and previous-value tracking
 Global	src/core/fmath.rs;src/core/player.rs	verified	NormalizeAngle and Rotate shared math helpers
 ZunMath	src/core/fmath.rs	verified	FromAngleMagnitude and AddNormalizeAngle math behavior
 Checksum	src/formats/checksum.rs	verified	Byte and aligned checksum sums with wrapping arithmetic
 GameErrorContext	src/crashlog.rs	verified	Error buffer Log/Fatal/Flush truncation and separator semantics; platform log tee
 GameCoordinates	src/core/player.rs	verified	PhotoToScreen playfield-to-screen coordinate conversion
-Utils	-	excluded	DebugPrint is a debug-only helper with no runtime behavior in release
+Utils	src/core/utils.rs	verified	Release-build DebugPrint and GuiDebugPrint no-op stubs with call-compatibility tests

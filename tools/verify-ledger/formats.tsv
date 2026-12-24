@@ -36,3 +36,4 @@ Photo item homing and charge pickup	gameplay	test:src/core/item.rs::spawned_item
 FPS/lag slow-rate sampler	timing	test:src/pacer.rs::fps_sampler_tracks_full_speed_and_lag	0.5-second FPS sampling, reset gating and lag accumulation
 Asset verification and install transaction	cli	test:src/installer.rs::verify_and_install_directory	Folder/zip verification, atomic install and desktop entry
 CLI version identity	cli	test:src/version.rs::version_label_contains_package_and_build_identity	Version banner includes package and build commit without assets
+Photo front countdown HUD formatting	gameplay	test:src/core/front.rs::timer_display_values_match_seconds_and_fraction_formatting	Timer seconds/fraction formatting, alpha fade and warning interrupts

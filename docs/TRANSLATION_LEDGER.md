@@ -55,10 +55,11 @@ live-asset checks and real gameplay verification.
 The platform layer replaces Win32, Direct3D 8 and DirectSound with pure-Rust
 Linux backends: `winit`/Wayland for the window and input, `wgpu` for rendering,
 `oxisound-pulse` for audio, pure-Rust SMF/SDL-style gamepad handling and
-std::fs for files. `ReplayScanWorker` is marked `partial` because replay slot
-scanning happens synchronously when refreshing the browser instead of on a
-Win32 worker thread. `Utils::DebugPrint` is marked `excluded` because it is a
-debug-only helper with no runtime behavior in the release path.
+std::fs for files. `ReplayScanWorker` is implemented as a safe-Rust
+Start/Stop/RequestExit worker handshake and callback thread lifecycle replacing
+the Win32 thread handle, while replay slot loading remains deterministic and
+synchronous. `Utils::DebugPrint` and `GuiDebugPrint` are implemented as the
+release-build no-op stubs they are in the reference.
 
 ## How to run it
 
@@ -97,11 +98,11 @@ the reference checkout (`config/functions.csv` joined with
 | Measure | Functions | Authored C++ bytes |
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 698 / 698 (100.00%) | 339,243 / 339,243 (100.00%) |
-| Rust implementation present (verified + ported + partial) | 697 / 698 (99.86%) | 339,238 / 339,243 (100.00%) |
-| Rust verified by module tests | 682 / 698 (97.71%) | 336,658 / 339,243 (99.24%) |
-| Rust ported (not unit-verified per module) | 11 / 698 (1.58%) | 2,329 / 339,243 (0.69%) |
-| Rust partial / approximate | 4 / 698 (0.57%) | 251 / 339,243 (0.07%) |
-| Excluded (debug-only C++ code) | 1 / 698 (0.14%) | 5 / 339,243 (0.00%) |
+| Rust implementation present (verified + ported + partial) | 698 / 698 (100.00%) | 339,243 / 339,243 (100.00%) |
+| Rust verified by module tests | 698 / 698 (100.00%) | 339,243 / 339,243 (100.00%) |
+| Rust ported (not unit-verified per module) | 0 / 698 (0.00%) | 0 / 339,243 (0.00%) |
+| Rust partial / approximate | 0 / 698 (0.00%) | 0 / 339,243 (0.00%) |
+| Excluded (debug-only C++ code) | 0 / 698 (0.00%) | 0 / 339,243 (0.00%) |
 
 ### Per-module ledger
 
@@ -142,7 +143,7 @@ the reference checkout (`config/functions.csv` joined with
 | `FileSystem` | `src/formats/crypt.rs`<br>`src/formats/checksum.rs`<br>`src/sources.rs`<br>`src/installer.rs` | verified | 8 | 2,483 | THA1 archive source resolution, cipher transforms, checksum helpers and safe Rust file I/O |
 | `HelpMenu` | `src/app.rs`<br>`src/render/text.rs` | verified | 2 | 2,446 | Help page ANM texture loading, topic selection and original help page rendering |
 | `PbgArchive` | `src/formats/archive.rs`<br>`src/formats/lzss.rs` | verified | 12 | 2,398 | TH095 archive header parsing, entry lookup/decompression and release |
-| `PhotoFront` | `src/core/front.rs`<br>`src/core/world.rs` | ported | 11 | 2,329 | Countdown HUD digits, frame/title VMs, demo badge and fade alpha; wired in gameplay but without module-local tests |
+| `PhotoFront` | `src/core/front.rs`<br>`src/core/world.rs` | verified | 11 | 2,329 | Countdown HUD digits, frame/title VMs, demo badge, alpha fade band, timer fraction formatting and warning interrupts with module tests |
 | `PhotoCardInfo` | `src/core/card.rs`<br>`src/core/world.rs` | verified | 10 | 1,671 | Mission card banner VMs, XOR/SJIS text decode, intro/finish lifecycle and clear-color restore |
 | `PhotoOverlay` | `src/core/stage.rs`<br>`src/core/world.rs` | verified | 11 | 1,636 | Photo stage overlay VMs, slot ownership and draw coloring for record/best photos |
 | `PbgFile` | `src/formats/archive.rs`<br>`src/sources.rs`<br>`src/installer.rs` | verified | 12 | 1,264 | Archive-backed file reads, path resolution and manifest verification replace Win32 file handles |
@@ -151,13 +152,13 @@ the reference checkout (`config/functions.csv` joined with
 | `AnmLoaded` | `src/core/anm.rs`<br>`src/formats/anm.rs` | verified | 2 | 883 | Loaded ANM sprite selection and script initialization/execution |
 | `UiCursor` | `src/app.rs` | verified | 3 | 426 | Wrapping result/replay menu cursor move, push and pop semantics |
 | `Runtime` | `src/core/rng.rs` | verified | 5 | 298 | ZunMemory no-op destructor and TH095 RNG U16/U32/F32/signed draws |
-| `ReplayScanWorker` | `src/app.rs` | partial | 4 | 251 | Replay slot scanning is synchronous when refreshing the replay browser instead of a Win32 worker-thread lifecycle; externally observable slot data is preserved |
+| `ReplayScanWorker` | `src/core/worker.rs` | verified | 4 | 251 | Safe-Rust Start/Stop/RequestExit worker handshake and callback thread lifecycle replace the Win32 thread handle; browser slot loading remains synchronous |
 | `Timer` | `src/core/timer.rs` | verified | 2 | 215 | ZunTimer tick/add/set-current semantics and previous-value tracking |
 | `Global` | `src/core/fmath.rs`<br>`src/core/player.rs` | verified | 2 | 213 | NormalizeAngle and Rotate shared math helpers |
 | `ZunMath` | `src/core/fmath.rs` | verified | 2 | 159 | FromAngleMagnitude and AddNormalizeAngle math behavior |
 | `Checksum` | `src/formats/checksum.rs` | verified | 2 | 154 | Byte and aligned checksum sums with wrapping arithmetic |
 | `GameErrorContext` | `src/crashlog.rs` | verified | 1 | 133 | Error buffer Log/Fatal/Flush truncation and separator semantics; platform log tee |
 | `GameCoordinates` | `src/core/player.rs` | verified | 1 | 71 | PhotoToScreen playfield-to-screen coordinate conversion |
-| `Utils` | — | excluded | 1 | 5 | DebugPrint is a debug-only helper with no runtime behavior in release |
+| `Utils` | `src/core/utils.rs` | verified | 1 | 5 | Release-build DebugPrint and GuiDebugPrint no-op stubs with call-compatibility tests |
 
 <!-- TRANSLATION-LEDGER:END -->

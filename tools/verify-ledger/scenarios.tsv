@@ -43,3 +43,5 @@ death_result_screen_live	live-assets	example:tools/verify_gameplay.rs::death_res
 result_menu_navigation_live	live-assets	example:tools/verify_gameplay.rs::result_menu_navigation_live	Scripted failure result cursor movement with pixel diff
 gl_zink_fallback_live	live-assets	example:tools/verify_gameplay.rs::gl_zink_fallback_live	Title renders non-blank through TH095_BACKEND=gl fallback
 live_audio_bgm_and_sfx	live-assets	example:tools/verify_gameplay.rs::live_audio_bgm_and_sfx	Audio-enabled headless title opens oxisound-pulse, loads BGM and triggers menu SE
+photo_front_timer_hud	headless	test:src/core/front.rs::update_applies_alpha_and_timer_warning_interrupts	Countdown HUD alpha fade and ten/five-second warning interrupts
+replay_scan_worker_lifecycle	headless	test:src/core/worker.rs::start_runs_callback_until_exit_and_stop_joins	Worker Start/RequestExit/Stop handshake, callback execution and join lifecycle

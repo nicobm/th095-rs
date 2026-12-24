@@ -234,11 +234,11 @@ validated against a local reference checkout with
 | Measure | Functions | Authored C++ bytes |
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 698 / 698 (100.00%) | 339,243 / 339,243 (100.00%) |
-| Rust implementation present (verified + ported + partial) | 697 / 698 (99.86%) | 339,238 / 339,243 (100.00%) |
-| Rust verified by module tests | 682 / 698 (97.71%) | 336,658 / 339,243 (99.24%) |
-| Rust ported (not unit-verified per module) | 11 / 698 (1.58%) | 2,329 / 339,243 (0.69%) |
-| Rust partial / approximate | 4 / 698 (0.57%) | 251 / 339,243 (0.07%) |
-| Excluded (debug-only C++ code) | 1 / 698 (0.14%) | 5 / 339,243 (0.00%) |
+| Rust implementation present (verified + ported + partial) | 698 / 698 (100.00%) | 339,243 / 339,243 (100.00%) |
+| Rust verified by module tests | 698 / 698 (100.00%) | 339,243 / 339,243 (100.00%) |
+| Rust ported (not unit-verified per module) | 0 / 698 (0.00%) | 0 / 339,243 (0.00%) |
+| Rust partial / approximate | 0 / 698 (0.00%) | 0 / 339,243 (0.00%) |
+| Excluded (debug-only C++ code) | 0 / 698 (0.00%) | 0 / 339,243 (0.00%) |
 <!-- PORT-LEDGER:END -->
 
 ## Verification Ledger
@@ -251,10 +251,10 @@ required headless and live-asset scenario rows and repository guardrails.
 <!-- VERIFY-LEDGER:START -->
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 37 | 37 | 100.00% |
-| Headless scenarios | 27 | 27 | 100.00% |
+| Golden format / pipeline checks | 38 | 38 | 100.00% |
+| Headless scenarios | 29 | 29 | 100.00% |
 | Live-asset scenarios | 17 | 17 | 100.00% |
-| All required scenarios | 44 | 44 | 100.00% |
+| All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 <!-- VERIFY-LEDGER:END -->
 

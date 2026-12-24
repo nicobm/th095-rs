@@ -111,13 +111,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 37 | 37 | 100.00% |
-| Headless scenarios | 27 | 27 | 100.00% |
+| Golden format / pipeline checks | 38 | 38 | 100.00% |
+| Headless scenarios | 29 | 29 | 100.00% |
 | Live-asset scenarios | 17 | 17 | 100.00% |
-| All required scenarios | 44 | 44 | 100.00% |
+| All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 133.
+Detected Rust `#[test]` functions: 142.
 
 ### Engineering guardrails
 
@@ -170,6 +170,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | FPS/lag slow-rate sampler | timing | `test:src/pacer.rs::fps_sampler_tracks_full_speed_and_lag` | covered | 0.5-second FPS sampling, reset gating and lag accumulation |
 | Asset verification and install transaction | cli | `test:src/installer.rs::verify_and_install_directory` | covered | Folder/zip verification, atomic install and desktop entry |
 | CLI version identity | cli | `test:src/version.rs::version_label_contains_package_and_build_identity` | covered | Version banner includes package and build commit without assets |
+| Photo front countdown HUD formatting | gameplay | `test:src/core/front.rs::timer_display_values_match_seconds_and_fraction_formatting` | covered | Timer seconds/fraction formatting, alpha fade and warning interrupts |
 
 ### Required scenario coverage
 
@@ -219,4 +220,6 @@ Guardrails passing: 3 / 3 (100.00%).
 | result_menu_navigation_live | live-assets | `example:tools/verify_gameplay.rs::result_menu_navigation_live` | covered | Scripted failure result cursor movement with pixel diff |
 | gl_zink_fallback_live | live-assets | `example:tools/verify_gameplay.rs::gl_zink_fallback_live` | covered | Title renders non-blank through TH095_BACKEND=gl fallback |
 | live_audio_bgm_and_sfx | live-assets | `example:tools/verify_gameplay.rs::live_audio_bgm_and_sfx` | covered | Audio-enabled headless title opens oxisound-pulse, loads BGM and triggers menu SE |
+| photo_front_timer_hud | headless | `test:src/core/front.rs::update_applies_alpha_and_timer_warning_interrupts` | covered | Countdown HUD alpha fade and ten/five-second warning interrupts |
+| replay_scan_worker_lifecycle | headless | `test:src/core/worker.rs::start_runs_callback_until_exit_and_stop_joins` | covered | Worker Start/RequestExit/Stop handshake, callback execution and join lifecycle |
 <!-- VERIFICATION-LEDGER:END -->
