@@ -96,7 +96,7 @@ diagnostic; do not copy its output by hand into these tables.
 - Live-asset scenarios require the copyrighted TH095 game data and are
   therefore not run by `--check` in a plain source checkout. The headless
   harness uses a hidden Wayland toplevel, so it still needs a Wayland session
-  and a working Vulkan or OpenGL driver.
+  and a working Vulkan or OpenGL driver matching the compiled backend.
 - The audio live-asset case exercises `oxisound-pulse`, BGM data loading and
   menu SE dispatch; it does not capture the raw sink stream.
 - Guardrails check the declared lint configuration and script inventory; they
@@ -117,7 +117,7 @@ diagnostic; do not copy its output by hand into these tables.
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 142.
+Detected Rust `#[test]` functions: 143.
 
 ### Engineering guardrails
 
@@ -218,7 +218,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | scene_group_switch_live | live-assets | `example:tools/verify_gameplay.rs::scene_group_switch_live` | covered | Different stage group loads and renders distinct scene |
 | death_result_screen_live | live-assets | `example:tools/verify_gameplay.rs::death_result_screen_live` | covered | Deterministic idle death enters failure result screen with log assertion |
 | result_menu_navigation_live | live-assets | `example:tools/verify_gameplay.rs::result_menu_navigation_live` | covered | Scripted failure result cursor movement with pixel diff |
-| gl_zink_fallback_live | live-assets | `example:tools/verify_gameplay.rs::gl_zink_fallback_live` | covered | Title renders non-blank through TH095_BACKEND=gl fallback |
+| gl_zink_fallback_live | live-assets | `example:tools/verify_gameplay.rs::gl_zink_fallback_live` | covered | Title renders non-blank when built with the pure gl feature |
 | live_audio_bgm_and_sfx | live-assets | `example:tools/verify_gameplay.rs::live_audio_bgm_and_sfx` | covered | Audio-enabled headless title opens oxisound-pulse, loads BGM and triggers menu SE |
 | photo_front_timer_hud | headless | `test:src/core/front.rs::update_applies_alpha_and_timer_warning_interrupts` | covered | Countdown HUD alpha fade and ten/five-second warning interrupts |
 | replay_scan_worker_lifecycle | headless | `test:src/core/worker.rs::start_runs_callback_until_exit_and_stop_joins` | covered | Worker Start/RequestExit/Stop handshake, callback execution and join lifecycle |

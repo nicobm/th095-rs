@@ -2,13 +2,16 @@
 //! font configuration.
 
 pub mod csd_font;
+#[cfg(feature = "platform")]
 pub mod keymap;
 pub mod padmap;
 
+#[cfg(feature = "platform")]
 use winit::keyboard::KeyCode;
 
 /// Keyboard device over the fixed `keymap.rs` table. Focus loss models a
 /// failing device read (all keys released).
+#[cfg(feature = "platform")]
 #[derive(Clone, Debug)]
 pub struct Keyboard {
     table: &'static [(KeyCode, u16)],
@@ -16,12 +19,14 @@ pub struct Keyboard {
     failed: bool,
 }
 
+#[cfg(feature = "platform")]
 impl Default for Keyboard {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "platform")]
 impl Keyboard {
     pub fn new() -> Self {
         Self {
@@ -63,7 +68,7 @@ impl Keyboard {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "platform"))]
 pub fn map_key(k: KeyCode) -> u16 {
     keymap::table()
         .iter()

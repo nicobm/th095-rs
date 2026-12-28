@@ -1,5 +1,5 @@
-//! Window and frame loop on winit (Wayland-only), wgpu Vulkan and
-//! oxisound-pulse audio.
+//! Window and frame loop on winit (Wayland-only), wgpu (pure Vulkan by default
+//! or pure OpenGL/EGL with the `gl` feature) and oxisound-pulse audio.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -39,15 +39,23 @@ use crate::core::anm::{F_DRAW_ENABLED, F_FLAG28};
 use crate::joystick::Joystick;
 use crate::out::drawlist::{Blend, Recorder, Renderer, Rect, TextureData, TexId};
 use crate::pacer::{FpsSampler, Pacer, Tick};
+#[cfg(feature = "platform")]
 use crate::platform::Keyboard;
+#[cfg(feature = "platform")]
 use crate::render::gfx::Gfx;
 use crate::settings::Settings;
 use crate::sources::Source;
+#[cfg(feature = "platform")]
 use winit::application::ApplicationHandler;
+#[cfg(feature = "platform")]
 use winit::dpi::LogicalSize;
+#[cfg(feature = "platform")]
 use winit::event::{ElementState, WindowEvent};
+#[cfg(feature = "platform")]
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+#[cfg(feature = "platform")]
 use winit::keyboard::{KeyCode, PhysicalKey};
+#[cfg(feature = "platform")]
 use winit::window::{Fullscreen, Window, WindowId};
 
 /// Exact original Japanese window title (CP932 decoded at runtime).
@@ -457,6 +465,7 @@ const SCENE_SELECT_TEXT_SCRIPT_PREVIEW_TOP: i32 = 11;
 const SCENE_SELECT_TEXT_SCRIPT_PREVIEW_MIDDLE: i32 = 12;
 const SCENE_SELECT_TEXT_SCRIPT_PREVIEW_BOTTOM: i32 = 13;
 
+#[cfg(feature = "platform")]
 struct Running {
     gfx: Gfx,
     source: Source,
@@ -547,6 +556,7 @@ struct Running {
     replay_frame: usize,
 }
 
+#[cfg(feature = "platform")]
 impl Running {
     fn new(gfx: Gfx, source: Source, settings: Settings) -> anyhow::Result<Self> {
         let save_dir = settings.save_dir.clone().or_else(|| Some(source.dir.clone()));
@@ -5591,16 +5601,19 @@ fn select_scene(settings: &Settings) -> usize {
         .unwrap_or(0)
 }
 
+#[cfg(feature = "platform")]
 enum Shell {
     Loading,
     Running(Box<Running>),
 }
 
+#[cfg(feature = "platform")]
 enum UserEvent {
     Ready(Box<Running>),
     Failed { msg: String },
 }
 
+#[cfg(feature = "platform")]
 struct App {
     shell: Shell,
     window: Option<Arc<Window>>,
@@ -5610,6 +5623,7 @@ struct App {
     display: Display,
 }
 
+#[cfg(feature = "platform")]
 #[derive(Clone, Copy)]
 struct Display {
     alt: bool,
@@ -5617,6 +5631,7 @@ struct Display {
     headless: bool,
 }
 
+#[cfg(feature = "platform")]
 impl App {
     fn new(source: Source, s: Settings) -> Self {
         let headless = s.headless;
@@ -5702,6 +5717,7 @@ impl App {
     }
 }
 
+#[cfg(feature = "platform")]
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -5836,6 +5852,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 }
 
+#[cfg(feature = "platform")]
 async fn failed(e: anyhow::Error) -> UserEvent {
     log::error!("startup failed: {e:#}");
     UserEvent::Failed {
@@ -5843,6 +5860,7 @@ async fn failed(e: anyhow::Error) -> UserEvent {
     }
 }
 
+#[cfg(feature = "platform")]
 fn is_fullscreen_key(alt: bool, key: KeyCode) -> bool {
     match key {
         KeyCode::F11 => true,
@@ -5851,6 +5869,7 @@ fn is_fullscreen_key(alt: bool, key: KeyCode) -> bool {
     }
 }
 
+#[cfg(feature = "platform")]
 fn window_attrs(fullscreen: bool, headless: bool) -> winit::window::WindowAttributes {
     let attrs = Window::default_attributes()
         .with_title(WINDOW_TITLE)
@@ -5866,6 +5885,7 @@ fn window_attrs(fullscreen: bool, headless: bool) -> winit::window::WindowAttrib
 }
 
 /// Runs the game window with the given data source and settings.
+#[cfg(feature = "platform")]
 pub fn run(source: Source, s: Settings) {
     let el = EventLoop::<UserEvent>::with_user_event()
         .build()

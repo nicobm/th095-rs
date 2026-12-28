@@ -137,6 +137,16 @@ fn main() -> ExitCode {
         eprintln!("th095.dat could not be opened in {}", source.dir.display());
         return ExitCode::FAILURE;
     }
+    #[cfg(feature = "platform")]
     th095::app::run(source, settings);
+    #[cfg(not(feature = "platform"))]
+    {
+        let _ = (source, settings);
+        eprintln!(
+            "th095 was built without the `platform` feature; rebuild with default features \
+             or `--no-default-features --features gl`"
+        );
+        return ExitCode::from(2);
+    }
     ExitCode::SUCCESS
 }

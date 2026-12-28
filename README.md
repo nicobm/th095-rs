@@ -4,13 +4,13 @@
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-orange.svg)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Pure-Rust Wayland/Vulkan translation of 東方文花帖　～ Shoot the Bullet.
+Pure-Rust Wayland/Vulkan/OpenGL translation of 東方文花帖　～ Shoot the Bullet.
 
 `th095-rs` is a pure safe-Rust translation of the C++ reconstruction
 [`N0zoM1z0/th095`](https://github.com/N0zoM1z0/th095) for
 **東方文花帖　～ Shoot the Bullet.** (Touhou 9.5). It targets Linux and
-Wayland, renders with `wgpu` Vulkan (OpenGL / Zink fallback), and plays audio
-through `oxisound-pulse`.
+Wayland, renders with `wgpu` pure Vulkan by default (or pure OpenGL/EGL with
+the `gl` feature), and plays audio through `oxisound-pulse`.
 
 The repository is named `th095-rs` while the Cargo package and binary are
 named `th095`; the `-rs` suffix follows the other `th*-rs` ports, and `th095`
@@ -47,18 +47,37 @@ be driven deterministically and covered by unit tests.
 ### Dependencies
 
 - Linux with a Wayland compositor
-- A Vulkan-capable GPU (OpenGL 3 / Zink is used as a fallback when Vulkan is
-  unavailable)
+- A Vulkan-capable GPU for the default build, or an OpenGL 3 / Mesa Zink-capable
+  GPU for the pure `gl` build
 - Rust 1.85+ (edition 2024)
 - A PulseAudio or PipeWire-Pulse sound server for audio
 
 ### Build
 
+The build is either pure Vulkan or pure OpenGL/EGL, never both:
+
 ```sh
+# Pure Vulkan (default):
 cargo build --release
+
+# Pure OpenGL/EGL without Vulkan:
+cargo build --release --no-default-features --features gl
 ```
 
 The binary is written to `target/release/th095`.
+
+The two Cargo features `vulkan` and `gl` are mutually exclusive; enabling both
+fails at compile time, so `cargo build --release --features gl` (which would
+keep `vulkan` active through the default features) is rejected. The default
+`vulkan` build does not compile `glow` or `khronos-egl`, and the `gl` build
+does not compile the `wgpu` Vulkan backend (`ash`).
+
+At build time `build.rs` checks for a Vulkan loader and ICD JSON on the host
+and warns with the exact pure-GL command when the default Vulkan-only build is
+requested on a machine without Vulkan. Cargo resolves features before
+`build.rs` runs, so `build.rs` cannot switch automatically from `vulkan` to
+`gl`; it only detects and warns. That is why the two build commands above are
+explicit. `--release` is recommended for playable performance.
 
 ### Game Assets
 
@@ -152,7 +171,6 @@ Environment variables (all optional):
 | `TH095_DUMP_FRAME`, `TH095_DUMP_AT_FRAME` | Save a PNG of the frame |
 | `TH095_SHOT`, `TH095_SHOT_SIZE` | Save a screenshot at frame N / resize |
 | `TH095_NO_AUDIO` | Disable audio output |
-| `TH095_BACKEND` | Force `gl` (or another wgpu backend) |
 | `TH095_NO_GAMEPAD` | Disable joystick scanning |
 
 For example, a scripted windowed capture run:
@@ -170,8 +188,9 @@ Implemented in Rust:
 
 - Pure safe-Rust (`#![forbid(unsafe_code)]`) implementation with no C/C++
   components.
-- Direct launch with Wayland window handling, wgpu Vulkan/GL renderer and
-  `oxisound-pulse` SE/BGM playback.
+- Direct launch with Wayland window handling, wgpu pure Vulkan or pure
+  OpenGL/EGL renderer (fixed at build time) and `oxisound-pulse` SE/BGM
+  playback.
 - TH095 archive, CRYPT/LZSS, ANM (v4), THTX, `.std` stage, `.sht`, ECL,
   score/save, `thbgm.fmt` and replay container parsers.
 - TH095 ECL engine (`PhotoEclManager`, all opcode families, extended
@@ -208,13 +227,17 @@ cargo build --release
 cargo run --release --example verify_gameplay -- /path/to/th095-assets
 ```
 
+Run the same checks with `--no-default-features --features gl` to verify the
+pure OpenGL/EGL build; the live GL scenario runs only in that build.
+
 The code is organised as:
 
 - `src/core/` — deterministic gameplay (no window, GPU, audio device or
   filesystem access) and the central `PhotoWorld` loop.
 - `src/formats/` — archive, checksum, crypto, compression, ANM, ECL, stage,
   shot, config, score and replay formats.
-- `src/render/`, `src/out/` — wgpu renderer and recorder draw list.
+- `src/render/`, `src/out/` — wgpu pure Vulkan/OpenGL/EGL renderer and recorder
+  draw list.
 - `src/audio/` — `oxisound-pulse` mixer, WAV parsing and sound queues.
 - `src/platform.rs`, `src/joystick.rs`, `src/app.rs` — Wayland window, input,
   frame pacing and application loop.

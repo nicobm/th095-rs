@@ -1,5 +1,8 @@
-//! End-to-end headless Wayland/Vulkan verification for th095-rs using real
+//! End-to-end headless Wayland verifier for th095-rs using real
 //! 東方文花帖　～ Shoot the Bullet. assets.
+//! It tests the single backend compiled into the binary: pure Vulkan by
+//! default, or pure OpenGL/EGL when built with
+//! `--no-default-features --features gl`.
 //!
 //! Usage:
 //!     cargo run --example verify_gameplay -- /path/to/th095-assets
@@ -35,6 +38,7 @@ const CASE_PAUSE: &str = "pause_menu_live";
 const CASE_SCENE_SWITCH: &str = "scene_group_switch_live";
 const CASE_RESULT: &str = "death_result_screen_live";
 const CASE_RESULT_NAV: &str = "result_menu_navigation_live";
+#[cfg(feature = "gl")]
 const CASE_GL: &str = "gl_zink_fallback_live";
 const CASE_AUDIO: &str = "live_audio_bgm_and_sfx";
 
@@ -150,7 +154,6 @@ fn run_case_in_sandbox(
         "TH095_SHOT",
         "TH095_SHOT_SIZE",
         "TH095_TURBO",
-        "TH095_BACKEND",
         "TH095_SE_LOG",
     ] {
         cmd.env_remove(key);
@@ -614,19 +617,13 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&result_nav, "failure result navigation")?;
     ensure_diff(&result, &result_nav, "result menu vs moved cursor", 0.5)?;
 
-    println!("[16/17] {CASE_GL}: Rendering title through OpenGL/Zink fallback...");
-    let gl_png = temp_png("gl");
-    let gl = run_case(
-        binary,
-        CASE_GL,
-        assets_dir,
-        &gl_png,
-        90,
-        95,
-        None,
-        &[("TH095_BACKEND", Some("gl"))],
-    )?;
-    ensure_rich(&gl, "OpenGL fallback title")?;
+    #[cfg(feature = "gl")]
+    {
+        println!("[16/17] {CASE_GL}: Rendering title with the pure OpenGL/EGL backend...");
+        let gl_png = temp_png("gl");
+        let gl = run_case(binary, CASE_GL, assets_dir, &gl_png, 90, 95, None, &[])?;
+        ensure_rich(&gl, "pure OpenGL/EGL title")?;
+    }
 
     println!("[17/17] {CASE_AUDIO}: Audio-enabled title run with BGM and menu SE...");
     let audio_png = temp_png("audio");

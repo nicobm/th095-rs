@@ -596,7 +596,7 @@ fn exec_quote(value: &str) -> String {
 pub fn desktop_entry(paths: &InstallPaths) -> String {
     let exec = exec_quote(&paths.bin_path.to_string_lossy());
     format!(
-        "[Desktop Entry]\nType=Application\nName=東方文花帖　～ Shoot the Bullet.\nComment=Pure-Rust Wayland/Vulkan port of 東方文花帖　～ Shoot the Bullet.\nExec={exec}\nPath={}\nIcon=th095-rs\nStartupWMClass=th095\nTerminal=false\nCategories=Game;ArcadeGame;\n",
+        "[Desktop Entry]\nType=Application\nName=東方文花帖　～ Shoot the Bullet.\nComment=Pure-Rust Wayland/Vulkan/OpenGL port of 東方文花帖　～ Shoot the Bullet.\nExec={exec}\nPath={}\nIcon=th095-rs\nStartupWMClass=th095\nTerminal=false\nCategories=Game;ArcadeGame;\n",
         desktop_escape(&paths.data_dir.to_string_lossy())
     )
 }
@@ -734,7 +734,7 @@ pub fn print_cli_version() {
 
 pub fn print_cli_help() {
     println!(
-        "th095-rs (TH095 v1.02a) — Pure-Rust Wayland/Vulkan port of 東方文花帖　～ Shoot the Bullet.\n\
+        "th095-rs (TH095 v1.02a) — Pure-Rust Wayland/Vulkan/OpenGL port of 東方文花帖　～ Shoot the Bullet.\n\
          \n\
          USAGE:\n\
            th095 [--assets <DIR>]              Launch the game\n\
