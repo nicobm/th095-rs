@@ -144,15 +144,13 @@ impl Config {
         }
     }
 
-    /// Loads and validates a `th095.cfg` image. Invalid files fall back to
-    /// defaults, matching `Supervisor::LoadConfig` (0x420FA0).
-    pub fn from_bytes(data: &[u8]) -> Self {
+    /// Loads and validates a `th095.cfg` image, returning `None` for a missing
+    /// or invalid file so startup diagnostics can distinguish defaults.
+    pub fn from_bytes_checked(data: &[u8]) -> Option<Self> {
         if data.len() != SIZE {
-            return Self::new();
+            return None;
         }
-        let Some(cfg) = Self::from_bytes_raw(data) else {
-            return Self::new();
-        };
+        let cfg = Self::from_bytes_raw(data)?;
         if cfg.color_mode_16bit >= COLOR_MODE_COUNT
             || cfg.music_mode >= MUSIC_MODE_COUNT
             || cfg.play_sounds >= TOGGLE_LIMIT
@@ -161,9 +159,15 @@ impl Config {
             || cfg.effect_quality >= EFFECT_QUALITY_LIMIT
             || cfg.version != VERSION
         {
-            return Self::new();
+            return None;
         }
-        cfg
+        Some(cfg)
+    }
+
+    /// Loads and validates a `th095.cfg` image. Invalid files fall back to
+    /// defaults, matching `Supervisor::LoadConfig` (0x420FA0).
+    pub fn from_bytes(data: &[u8]) -> Self {
+        Self::from_bytes_checked(data).unwrap_or_default()
     }
 
     /// Raw 0xC8 decode without validation (replay snapshots use this).
@@ -252,5 +256,15 @@ mod tests {
         let mut bytes = Config::new().to_bytes();
         bytes[0xb0] = 9;
         assert_eq!(Config::from_bytes(&bytes), Config::new());
+    }
+
+    #[test]
+    fn checked_parse_distinguishes_valid_files_from_defaults() {
+        let bytes = Config::new().to_bytes();
+        assert_eq!(Config::from_bytes_checked(&bytes), Some(Config::new()));
+        assert_eq!(Config::from_bytes_checked(&bytes[..10]), None);
+        let mut invalid = bytes;
+        invalid[0xb0] = 9;
+        assert_eq!(Config::from_bytes_checked(&invalid), None);
     }
 }

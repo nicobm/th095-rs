@@ -471,6 +471,7 @@ struct Running {
     source: Source,
     settings: Settings,
     cfg: Config,
+    config_from_file: bool,
     world: PhotoWorld,
     audio: Audio,
     recorder: Recorder,
@@ -563,7 +564,11 @@ impl Running {
         let cfg_data = save_dir
             .as_deref()
             .and_then(|d| std::fs::read(crate::sources::find_file(d, "th095.cfg")).ok());
-        let cfg = cfg_data.as_deref().map(Config::from_bytes).unwrap_or_default();
+        let parsed_cfg = cfg_data
+            .as_deref()
+            .and_then(Config::from_bytes_checked);
+        let config_from_file = parsed_cfg.is_some();
+        let cfg = parsed_cfg.unwrap_or_default();
         let seed = settings.seed.unwrap_or_else(|| {
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -651,6 +656,7 @@ impl Running {
             source,
             settings,
             cfg,
+            config_from_file,
             world,
             audio,
             recorder,
@@ -5601,6 +5607,377 @@ fn select_scene(settings: &Settings) -> usize {
         .unwrap_or(0)
 }
 
+/// File written once when the startup report contains a `[FAIL]` line.
+pub const STARTUP_FAILURE_LOG_FILE: &str = "startup-failure.log";
+const STARTUP_FAILURE_LOG_MAX_BYTES: usize = 8 * 1024;
+const STARTUP_FAILURE_LOG_TRUNCATED: &str = "\n... (truncated)\n";
+const STARTUP_AUDIO_LOG_LINES: usize = 32;
+
+/// Human-readable name for the configured BGM playback mode.
+#[must_use]
+const fn music_mode_label(mode: u8) -> &'static str {
+    match mode {
+        0 => "OFF",
+        1 => "WAV",
+        2 => "MIDI",
+        _ => "UNKNOWN",
+    }
+}
+
+fn format_startup_env_pair(name: &str, value: Option<&str>) -> String {
+    match value {
+        Some("") => format!("{name}=<empty>"),
+        Some(value) => format!("{name}={value}"),
+        None => format!("{name}=<unset>"),
+    }
+}
+
+fn startup_env_value(name: &str) -> String {
+    let value = std::env::var(name).ok();
+    format_startup_env_pair(name, value.as_deref())
+}
+
+fn truncate_startup_log(mut text: String, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let limit = max_bytes.saturating_sub(STARTUP_FAILURE_LOG_TRUNCATED.len());
+    let mut cut = limit.min(text.len());
+    while cut > 0 && !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    text.truncate(cut);
+    text.push_str(STARTUP_FAILURE_LOG_TRUNCATED);
+    text
+}
+
+fn unix_timestamp_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs())
+}
+
+fn absolute_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    if path.is_absolute() {
+        return path;
+    }
+    match std::env::current_dir() {
+        Ok(cwd) => cwd.join(path),
+        Err(_) => path,
+    }
+}
+
+#[cfg(feature = "platform")]
+struct StartupDiagnostics {
+    report_lines: Vec<String>,
+    failures: Vec<String>,
+    video_adapter: Option<&'static str>,
+    video_error: Option<&'static str>,
+    audio_status: Result<String, String>,
+    bgm_tracks: usize,
+    sfx_clips: usize,
+    archive_ok: bool,
+    bgm_dat_ok: bool,
+    gamepads: Option<usize>,
+    config_from_file: bool,
+    config_path: String,
+    music_mode: u8,
+    sfx_on: u8,
+}
+
+#[cfg(feature = "platform")]
+fn format_startup_failure_log(diag: &StartupDiagnostics) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let _ = writeln!(out, "th095 startup failure diagnostics");
+    let _ = writeln!(out, "version: {}", crate::version::label());
+    let _ = writeln!(out, "title: {WINDOW_TITLE}");
+    let _ = writeln!(
+        out,
+        "target: {} {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let _ = writeln!(out, "timestamp_unix: {}", unix_timestamp_secs());
+    let cwd = match std::env::current_dir() {
+        Ok(dir) => dir.display().to_string(),
+        Err(_) => "<unknown>".to_owned(),
+    };
+    let _ = writeln!(out, "working_directory: {cwd}");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "startup report:");
+    for line in &diag.report_lines {
+        let _ = writeln!(out, "  {line}");
+    }
+    let failed = if diag.failures.is_empty() {
+        "none".to_owned()
+    } else {
+        diag.failures.join(", ")
+    };
+    let _ = writeln!(out, "failed_checks: {failed}");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "video:");
+    let _ = writeln!(
+        out,
+        "  backend: {}",
+        crate::render::gfx::VIDEO_BACKEND_NAME
+    );
+    let _ = writeln!(
+        out,
+        "  adapter: {}",
+        diag.video_adapter.unwrap_or("<none>")
+    );
+    let _ = writeln!(
+        out,
+        "  init_error: {}",
+        diag.video_error.unwrap_or("<none>")
+    );
+    let _ = writeln!(out, "audio:");
+    match &diag.audio_status {
+        Ok(description) => {
+            let _ = writeln!(out, "  status: OK");
+            let _ = writeln!(out, "  backend: {description}");
+        }
+        Err(error) if error.contains("TH095_NO_AUDIO") => {
+            let _ = writeln!(out, "  status: SKIP");
+            let _ = writeln!(out, "  reason: {error}");
+        }
+        Err(error) => {
+            let _ = writeln!(out, "  status: FAIL");
+            let _ = writeln!(out, "  error: {error}");
+        }
+    }
+    let _ = writeln!(out, "  bgm_tracks_available: {}", diag.bgm_tracks);
+    let _ = writeln!(out, "  sfx_clips_loaded: {}", diag.sfx_clips);
+    let _ = writeln!(out, "assets:");
+    let _ = writeln!(
+        out,
+        "  th095.dat: {}",
+        if diag.archive_ok { "OK" } else { "MISSING/FAILED" }
+    );
+    let _ = writeln!(
+        out,
+        "  thbgm.dat: {}",
+        if diag.bgm_dat_ok { "OK" } else { "MISSING" }
+    );
+    let _ = writeln!(out, "input:");
+    match diag.gamepads {
+        Some(count) => {
+            let _ = writeln!(out, "  gamepads_detected: {count}");
+        }
+        None => {
+            let _ = writeln!(out, "  gamepads: disabled by TH095_NO_GAMEPAD");
+        }
+    }
+    let _ = writeln!(out, "config:");
+    let _ = writeln!(
+        out,
+        "  source: {}",
+        if diag.config_from_file {
+            "th095.cfg"
+        } else {
+            "defaults"
+        }
+    );
+    let _ = writeln!(out, "  resolved_path: {}", diag.config_path);
+    let _ = writeln!(
+        out,
+        "  music_mode: {} ({})",
+        music_mode_label(diag.music_mode),
+        diag.music_mode
+    );
+    let _ = writeln!(
+        out,
+        "  sfx: {}",
+        if diag.sfx_on != 0 { "ON" } else { "OFF" }
+    );
+    let _ = writeln!(out, "environment:");
+    for name in [
+        "XDG_RUNTIME_DIR",
+        "WAYLAND_DISPLAY",
+        "PULSE_SERVER",
+        "XDG_DATA_HOME",
+        "TH095_ASSETS_DIR",
+        "TH095_DIR",
+        "TH095_HEADLESS",
+        "TH095_FAST_FRAMES",
+        "TH095_NO_AUDIO",
+        "TH095_AUDIO_DEBUG",
+        "TH095_NO_GAMEPAD",
+        "TH095_INPUT",
+        "RUST_LOG",
+    ] {
+        let _ = writeln!(out, "  {}", startup_env_value(name));
+    }
+
+    let mut audio_lines: Vec<String> = crate::audio::audio::recent_audio_debug()
+        .into_iter()
+        .filter(|line| !line.starts_with("sfx decoded "))
+        .collect();
+    if audio_lines.len() > STARTUP_AUDIO_LOG_LINES {
+        audio_lines = audio_lines.split_off(audio_lines.len() - STARTUP_AUDIO_LOG_LINES);
+    }
+    let _ = writeln!(out, "recent audio log:");
+    if audio_lines.is_empty() {
+        let _ = writeln!(out, "  <none>");
+    } else {
+        for line in audio_lines {
+            let _ = writeln!(out, "  {line}");
+        }
+    }
+    truncate_startup_log(out, STARTUP_FAILURE_LOG_MAX_BYTES)
+}
+
+#[cfg(feature = "platform")]
+fn write_startup_failure_log(
+    game_dir: &std::path::Path,
+    contents: &str,
+) -> Result<std::path::PathBuf, String> {
+    let path = absolute_path(game_dir.to_path_buf()).join(STARTUP_FAILURE_LOG_FILE);
+    std::fs::write(&path, contents)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(path)
+}
+
+/// Prints the seven-line startup subsystem summary before the title screen.
+/// When any subsystem reports `[FAIL]`, writes one compact diagnostics file and
+/// prints its location below the summary.
+#[cfg(feature = "platform")]
+fn print_startup_status(r: &mut Running) {
+    use std::io::Write as _;
+
+    let cfg = r.cfg;
+    let tracks = r.audio.bgm_track_count();
+    let sfx = r.audio.sfx_clip_count();
+    let archive_ok = r.source.has_archive();
+    let bgm_dat_ok = crate::sources::find_file(&r.source.dir, "thbgm.dat").is_file();
+    let config_from_file = r.config_from_file;
+    let config_base = r
+        .save_dir
+        .clone()
+        .unwrap_or_else(|| r.source.dir.clone());
+    let config_path = absolute_path(config_base.join("th095.cfg"))
+        .display()
+        .to_string();
+    let gamepads = if std::env::var_os("TH095_NO_GAMEPAD").is_some() {
+        None
+    } else {
+        Some(r.joystick.connected_count())
+    };
+    let audio = crate::audio::audio::audio_status();
+    let video_adapter = crate::render::gfx::video_adapter_info();
+    let video_error = crate::render::gfx::video_init_error();
+    let mut failures = Vec::new();
+    let mut report_lines = Vec::with_capacity(7);
+
+    report_lines.push(format!(
+        "{} — {}",
+        crate::version::label(),
+        WINDOW_TITLE
+    ));
+    if let Some(adapter) = video_adapter {
+        report_lines.push(format!(
+            "[ OK ] Video: {} — {adapter}",
+            crate::render::gfx::VIDEO_BACKEND_NAME
+        ));
+    } else {
+        let reason = video_error.unwrap_or("backend not initialized");
+        report_lines.push(format!(
+            "[FAIL] Video: {} — {reason}",
+            crate::render::gfx::VIDEO_BACKEND_NAME
+        ));
+        failures.push("Video".to_owned());
+    }
+    match &audio {
+        Ok(description) if tracks > 0 && sfx > 0 => {
+            report_lines.push(format!("[ OK ] Audio: {description}"));
+        }
+        Ok(description) => {
+            report_lines.push(format!(
+                "[FAIL] Audio: {description} — {tracks} BGM tracks, {sfx} SFX loaded"
+            ));
+            failures.push("Audio".to_owned());
+        }
+        Err(err) if err.contains("TH095_NO_AUDIO") => {
+            report_lines.push(format!("[SKIP] Audio: {err}"));
+        }
+        Err(err) => {
+            report_lines.push(format!("[FAIL] Audio: {err}"));
+            failures.push("Audio".to_owned());
+        }
+    }
+    if let Some(count) = gamepads {
+        report_lines.push(format!(
+            "[ OK ] Input: Wayland keyboard/mouse + gamepad hotplug — {count} gamepad(s) detected"
+        ));
+    } else {
+        report_lines.push(
+            "[ OK ] Input: Wayland keyboard/mouse — gamepad disabled by TH095_NO_GAMEPAD"
+                .to_owned(),
+        );
+    }
+    let assets_tag = if archive_ok && bgm_dat_ok {
+        "[ OK ]"
+    } else if archive_ok {
+        "[WARN]"
+    } else {
+        "[FAIL]"
+    };
+    if !archive_ok {
+        failures.push("Assets".to_owned());
+    }
+    report_lines.push(format!(
+        "{assets_tag} Assets: th095.dat {}, thbgm.dat {} — {tracks} BGM tracks, {sfx} SFX loaded",
+        if archive_ok { "OK" } else { "MISSING" },
+        if bgm_dat_ok { "OK" } else { "MISSING" },
+    ));
+    let sfx_on = cfg.play_sounds != 0;
+    let config_ok = cfg.music_mode != 0 || sfx_on;
+    report_lines.push(format!(
+        "{} Config: {} — music={}, SFX={}",
+        if config_ok { "[ OK ]" } else { "[WARN]" },
+        if config_from_file {
+            "th095.cfg"
+        } else {
+            "defaults"
+        },
+        music_mode_label(cfg.music_mode),
+        if sfx_on { "ON" } else { "OFF" },
+    ));
+    report_lines.push("[ OK ] Startup complete — opening title screen".to_owned());
+
+    for line in &report_lines {
+        println!("{line}");
+    }
+    if !failures.is_empty() {
+        let diag = StartupDiagnostics {
+            report_lines: report_lines.clone(),
+            failures,
+            video_adapter,
+            video_error,
+            audio_status: audio,
+            bgm_tracks: tracks,
+            sfx_clips: sfx,
+            archive_ok,
+            bgm_dat_ok,
+            gamepads,
+            config_from_file,
+            config_path,
+            music_mode: cfg.music_mode,
+            sfx_on: cfg.play_sounds,
+        };
+        let contents = format_startup_failure_log(&diag);
+        match write_startup_failure_log(&config_base, &contents) {
+            Ok(path) => println!("[INFO] Startup diagnostics saved to: {}", path.display()),
+            Err(error) => println!("[WARN] Could not save startup diagnostics: {error}"),
+        }
+    }
+    let _ = std::io::stdout().flush();
+}
+
 #[cfg(feature = "platform")]
 enum Shell {
     Loading,
@@ -5757,6 +6134,9 @@ impl ApplicationHandler<UserEvent> for App {
     fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent) {
         match ev {
             UserEvent::Ready(mut r) => {
+                if !r.settings.is_tool_run() {
+                    print_startup_status(&mut r);
+                }
                 r.pacer.start(Instant::now());
                 self.shell = Shell::Running(r);
                 self.window().request_redraw();
@@ -5921,5 +6301,24 @@ mod tests {
         assert_eq!(bmp.len(), 54 + 16);
         assert_eq!(u32::from_le_bytes(bmp[2..6].try_into().expect("slice")), 70);
         assert_eq!(&bmp[54..70], &[255, 255, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0]);
+    }
+
+    #[test]
+    fn startup_music_mode_labels() {
+        assert_eq!(music_mode_label(0), "OFF");
+        assert_eq!(music_mode_label(1), "WAV");
+        assert_eq!(music_mode_label(2), "MIDI");
+        assert_eq!(music_mode_label(9), "UNKNOWN");
+    }
+
+    #[test]
+    fn startup_log_formatting_helpers() {
+        assert_eq!(format_startup_env_pair("A", None), "A=<unset>");
+        assert_eq!(format_startup_env_pair("A", Some("")), "A=<empty>");
+        assert_eq!(format_startup_env_pair("A", Some("1")), "A=1");
+        assert_eq!(truncate_startup_log("abc".to_owned(), 16), "abc");
+        let long = truncate_startup_log("é".repeat(40), 32);
+        assert!(long.len() <= 32);
+        assert!(long.ends_with("... (truncated)\n"));
     }
 }
