@@ -100,7 +100,10 @@ diagnostic; do not copy its output by hand into these tables.
 - The audio live-asset case exercises `oxisound-pulse`, BGM data loading and
   menu SE dispatch; it does not capture the raw sink stream.
 - Guardrails check the declared lint configuration and script inventory; they
-  do not replace running clippy, cargo test and the release build.
+  do not replace running clippy, cargo test and the release build. Dependency
+  boundary checks (no build-time C compilation, no external helper commands,
+  dynamic system libraries) are recorded separately in
+  `docs/DEPENDENCY_AUDIT.md`.
 
 ## Generated verification ledger
 

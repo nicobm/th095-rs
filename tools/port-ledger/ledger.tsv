@@ -14,7 +14,7 @@ Background	src/core/background.rs;src/core/camera.rs	verified	STD stage loading,
 PhotoEffect	src/core/effect.rs	verified	Straight and rotating lasers, phase machines, hitboxes, collision sampling, fragment spawning, removal particles and transform callbacks
 OptionsMenu	src/app.rs;src/formats/cfg.rs	verified	Options screen, volume/window-mode controls, keybind edit flow and 0x34-byte th095.cfg persistence
 PhotoGame	src/core/player.rs;src/core/world.rs	verified	Player movement/entry/death/limit transitions, SHT handling, aim camera, collision, hitboxes and photo-player draw
-Main	src/app.rs;src/bin/th095.rs;src/render/gfx.rs;src/installer.rs;src/crashlog.rs	verified	CLI, Wayland/winit window, wgpu pure Vulkan or pure OpenGL/EGL renderer, BMP/frame capture, asset resolution, logging and installer replace Win32/D3D8 startup
+Main	src/app.rs;src/bin/th095.rs;src/render/gfx.rs;src/installer.rs;src/crashlog.rs	verified	CLI, Wayland/winit window, wgpu pure Vulkan or pure OpenGL/EGL renderer, BMP/frame capture, asset resolution, logging and installer replace Win32/D3D8 startup; pure-Rust gix build identity and direct fs vulkan probe replace git/ldconfig helpers
 Midi	src/audio/midi.rs	verified	Pure-Rust SMF parser/player, timing, loops, fades, channel state and note dispatch replace WinMM MIDI timer output
 ReplayManager	src/formats/replay.rs;src/app.rs	verified	Replay recording/playback, input history, FPS samples, slow-rate data, .rpy layout/encryption/compression and result replay flow
 Controller	src/core/input.rs;src/joystick.rs;src/platform/keymap.rs	verified	Keyboard and evdev/SDL-style gamepad mapping, repeat timing, bindings and replay input history

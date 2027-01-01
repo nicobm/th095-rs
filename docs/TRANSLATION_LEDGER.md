@@ -52,11 +52,14 @@ percentage is a measure of translated C++ source, not a proof of identical
 runtime behavior; correctness still relies on `cargo test`, headless
 live-asset checks and real gameplay verification.
 
-The platform layer replaces Win32, Direct3D 8 and DirectSound with pure-Rust
-Linux backends: `winit`/Wayland for the window and input, `wgpu` for rendering
-(pure Vulkan by default or pure OpenGL/EGL selected at build time),
-`oxisound-pulse` for audio, pure-Rust SMF/SDL-style gamepad handling and
-std::fs for files. `ReplayScanWorker` is implemented as a safe-Rust
+The platform layer replaces Win32, Direct3D 8 and DirectSound with Rust Linux
+backends: `winit`/Wayland for the window and input (dynamically loading the
+system Wayland and XKB libraries), `wgpu` for rendering (pure Vulkan by default
+or pure OpenGL/EGL selected at build time, dynamically loading the GPU loader),
+`oxisound-pulse` for audio (native socket protocol, no `libpulse`), pure-Rust
+SMF/SDL-style gamepad handling and std::fs for files. Build identity is read
+with pure-Rust `gix`, and no external shell helper commands are invoked; see
+`docs/DEPENDENCY_AUDIT.md` for the remaining system-library boundary. `ReplayScanWorker` is implemented as a safe-Rust
 Start/Stop/RequestExit worker handshake and callback thread lifecycle replacing
 the Win32 thread handle, while replay slot loading remains deterministic and
 synchronous. `Utils::DebugPrint` and `GuiDebugPrint` are implemented as the
@@ -124,7 +127,7 @@ the reference checkout (`config/functions.csv` joined with
 | `PhotoEffect` | `src/core/effect.rs` | verified | 34 | 11,210 | Straight and rotating lasers, phase machines, hitboxes, collision sampling, fragment spawning, removal particles and transform callbacks |
 | `OptionsMenu` | `src/app.rs`<br>`src/formats/cfg.rs` | verified | 1 | 10,103 | Options screen, volume/window-mode controls, keybind edit flow and 0x34-byte th095.cfg persistence |
 | `PhotoGame` | `src/core/player.rs`<br>`src/core/world.rs` | verified | 22 | 7,874 | Player movement/entry/death/limit transitions, SHT handling, aim camera, collision, hitboxes and photo-player draw |
-| `Main` | `src/app.rs`<br>`src/bin/th095.rs`<br>`src/render/gfx.rs`<br>`src/installer.rs`<br>`src/crashlog.rs` | verified | 16 | 7,857 | CLI, Wayland/winit window, wgpu pure Vulkan or pure OpenGL/EGL renderer, BMP/frame capture, asset resolution, logging and installer replace Win32/D3D8 startup |
+| `Main` | `src/app.rs`<br>`src/bin/th095.rs`<br>`src/render/gfx.rs`<br>`src/installer.rs`<br>`src/crashlog.rs` | verified | 16 | 7,857 | CLI, Wayland/winit window, wgpu pure Vulkan or pure OpenGL/EGL renderer, BMP/frame capture, asset resolution, logging and installer replace Win32/D3D8 startup; pure-Rust gix build identity and direct fs vulkan probe replace git/ldconfig helpers |
 | `Midi` | `src/audio/midi.rs` | verified | 28 | 5,122 | Pure-Rust SMF parser/player, timing, loops, fades, channel state and note dispatch replace WinMM MIDI timer output |
 | `ReplayManager` | `src/formats/replay.rs`<br>`src/app.rs` | verified | 15 | 4,919 | Replay recording/playback, input history, FPS samples, slow-rate data, .rpy layout/encryption/compression and result replay flow |
 | `Controller` | `src/core/input.rs`<br>`src/joystick.rs`<br>`src/platform/keymap.rs` | verified | 8 | 4,870 | Keyboard and evdev/SDL-style gamepad mapping, repeat timing, bindings and replay input history |

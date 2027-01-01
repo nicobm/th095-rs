@@ -10,7 +10,11 @@ Pure-Rust Wayland/Vulkan/OpenGL translation of 東方文花帖　～ Shoot the B
 [`N0zoM1z0/th095`](https://github.com/N0zoM1z0/th095) for
 **東方文花帖　～ Shoot the Bullet.** (Touhou 9.5). It targets Linux and
 Wayland, renders with `wgpu` pure Vulkan by default (or pure OpenGL/EGL with
-the `gl` feature), and plays audio through `oxisound-pulse`.
+the `gl` feature), and plays audio through `oxisound-pulse` (native
+PulseAudio/PipeWire protocol over a Unix socket, no `libpulse`). All repository
+code, tests, build scripts and tools are safe Rust; build-time and runtime
+native-library boundaries are documented in
+[docs/DEPENDENCY_AUDIT.md](docs/DEPENDENCY_AUDIT.md).
 
 The repository is named `th095-rs` while the Cargo package and binary are
 named `th095`; the `-rs` suffix follows the other `th*-rs` ports, and `th095`
@@ -25,6 +29,7 @@ matches the original game executable.
 - [Development](#development)
 - [Translation Ledger](#translation-ledger)
 - [Verification Ledger](#verification-ledger)
+- [Dependency Audit](#dependency-audit)
 - [Credits](#credits)
 - [Contributing](#contributing)
 - [License](#license)
@@ -47,10 +52,14 @@ be driven deterministically and covered by unit tests.
 ### Dependencies
 
 - Linux with a Wayland compositor
-- A Vulkan-capable GPU for the default build, or an OpenGL 3 / Mesa Zink-capable
-  GPU for the pure `gl` build
-- Rust 1.85+ (edition 2024)
-- A PulseAudio or PipeWire-Pulse sound server for audio
+- A Vulkan-capable GPU and Vulkan loader/driver (`libvulkan.so.1`) for the
+  default build, or an OpenGL 3 / Mesa Zink-capable GPU with EGL
+  (`libEGL.so.1`) for the `gl` build
+- A Wayland compositor (loaded through `winit` via dynamic `libwayland-client.so.0`
+  and `libxkbcommon.so.0`; no link-time Wayland dependency)
+- Rust 1.88+ (edition 2024; `gix` build-dependency requires 1.88)
+- A PulseAudio or PipeWire-Pulse sound server for audio (`oxisound-pulse`
+  speaks the native socket protocol directly; no `libpulse`)
 
 ### Build
 
@@ -72,12 +81,30 @@ keep `vulkan` active through the default features) is rejected. The default
 `vulkan` build does not compile `glow` or `khronos-egl`, and the `gl` build
 does not compile the `wgpu` Vulkan backend (`ash`).
 
-At build time `build.rs` checks for a Vulkan loader and ICD JSON on the host
-and warns with the exact pure-GL command when the default Vulkan-only build is
-requested on a machine without Vulkan. Cargo resolves features before
+At build time `build.rs` reads the git commit and dirty state directly from the
+repository through the pure-Rust `gix` crate, and checks for a Vulkan loader and
+ICD JSON by scanning standard paths (no `git` or `ldconfig` subprocesses are
+executed). It warns with the exact pure-GL command when the default Vulkan-only
+build is requested on a machine without Vulkan. Cargo resolves features before
 `build.rs` runs, so `build.rs` cannot switch automatically from `vulkan` to
 `gl`; it only detects and warns. That is why the two build commands above are
 explicit. `--release` is recommended for playable performance.
+
+### Pure-Rust Boundary and System Libraries
+
+The repository contains only Rust source, Rust test/tool targets and Rust build
+scripts; `#![forbid(unsafe_code)]` and the clippy `unwrap_used`/`panic` denies
+remain enabled. The active dependency graph has no C/C++ build step and no
+external helper command (`git`, `ldconfig`, `fc-list`, `fc-match`, `gsettings`,
+`dbus-send` are not invoked). The remaining native boundary is dynamic system
+loading inside released Rust crates: `winit`/`wayland-sys` load
+`libwayland-client.so.0` via `dlopen`, `winit`/`xkbcommon-dl` loads
+`libxkbcommon.so.0`, and `wgpu`/`ash` (or `khronos-egl` in the `gl` build) loads
+the Vulkan loader (or EGL/GLES driver). The linked ELF dependency list is only
+the standard Rust/Linux runtime (`libc`, `libm`, `libgcc_s`, `ld-linux`). See
+[docs/DEPENDENCY_AUDIT.md](docs/DEPENDENCY_AUDIT.md) for the full audit and the
+separate high-effort plan to remove `winit`/`wgpu`/Vulkan/EGL and the dynamic
+Wayland/XKB libraries.
 
 ### Game Assets
 
@@ -187,10 +214,11 @@ TH095_DUMP_FRAME=/tmp/th095.png TH095_DUMP_AT_FRAME=245 \
 Implemented in Rust:
 
 - Pure safe-Rust (`#![forbid(unsafe_code)]`) implementation with no C/C++
-  components.
-- Direct launch with Wayland window handling, wgpu pure Vulkan or pure
-  OpenGL/EGL renderer (fixed at build time) and `oxisound-pulse` SE/BGM
-  playback.
+  source or build step in the repository.
+- Direct launch with Wayland window handling (`winit`, dynamically loading the
+  system Wayland/XKB libraries), wgpu pure Vulkan or pure OpenGL/EGL renderer
+  (fixed at build time, dynamically loading the system GPU loader) and pure-Rust
+  `oxisound-pulse` SE/BGM playback.
 - TH095 archive, CRYPT/LZSS, ANM (v4), THTX, `.std` stage, `.sht`, ECL,
   score/save, `thbgm.fmt` and replay container parsers.
 - TH095 ECL engine (`PhotoEclManager`, all opcode families, extended
@@ -205,8 +233,10 @@ Implemented in Rust:
   (BGM/SFX volume), help, pause menu and result screen, with score, Best Shot,
   replay and configuration persistence.
 
-The title screen, scene select, music room, replay browser, options and help
-pages use the original `title.anm` artwork, scripts and `title_v.anm` version
+The window uses `winit`'s Rust fallback client-side decorations (the optional
+`sctk-adwaita`/fontconfig title-bar path was removed, so no fontconfig
+tools are invoked). The title screen, scene select, music room, replay browser,
+options and help pages use the original `title.anm` artwork, scripts and `title_v.anm` version
 badge, with the original `mission.msg` mission text, `mission*.anm` cards,
 `fc*.anm` portraits, `bestshot/bs_*.dat` previews, `musiccmt.txt` track
 comments and `help_XX.anm` pages. The pause and result menus use the original
@@ -280,6 +310,23 @@ required headless and live-asset scenario rows and repository guardrails.
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 <!-- VERIFY-LEDGER:END -->
+
+## Dependency Audit
+
+The dependency audit in [docs/DEPENDENCY_AUDIT.md](docs/DEPENDENCY_AUDIT.md)
+records the before/after classification of non-Rust build/runtime components.
+Low/medium-effort removals already applied: external `git`, `ldconfig`,
+`fc-list`, `fc-match`, `gsettings` and `dbus-send` invocations are gone, the
+`wayland-csd-adwaita` feature (and `sctk-adwaita`/`tiny-skia`) is removed, and
+the build identity now comes from the pure-Rust `gix` crate.
+
+Remaining high-effort boundary (not removed in that change): `winit`, `wgpu`,
+Vulkan/EGL loading, dynamic `libwayland-client.so.0` and
+`libxkbcommon.so.0`, and the pure-Rust FFI wrapper crates (`ash`, `dlib`,
+`libloading`, `wayland-sys`, `xkbcommon-dl`, `khronos-egl` behind `gl`).
+This repository therefore does **not** claim a full pure-Rust runtime; the
+separate plan in the audit document covers a CPU framebuffer renderer plus
+direct `wl_shm`/evdev input to reach that goal.
 
 ## Credits
 

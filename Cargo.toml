@@ -85,8 +85,13 @@ oxisound-pulse = "0.2.1"
 sha2 = "0.10"
 thiserror = "2"
 wgpu = { version = "30", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl"] }
-winit = { version = "0.30", optional = true, default-features = false, features = ["wayland", "wayland-dlopen", "wayland-csd-adwaita", "rwh_06"] }
+winit = { version = "0.30", optional = true, default-features = false, features = ["wayland", "wayland-dlopen", "rwh_06"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+# Pure-Rust git repository reader for the build identity embedded in `--version`.
+# Only the minimal feature set is enabled; no C/libgit2/git executable is used.
+gix = { version = "0.90", default-features = false, features = ["status", "sha1"] }
 
 [profile.dev]
 debug = "line-tables-only"
