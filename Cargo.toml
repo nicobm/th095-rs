@@ -3,7 +3,7 @@ name = "th095"
 version = "1.0.0"
 edition = "2024"
 license = "MIT"
-description = "Pure-Rust Wayland/Vulkan/OpenGL translation of 東方文花帖　～ Shoot the Bullet."
+description = "Pure-Rust Wayland/Vulkan translation of 東方文花帖　～ Shoot the Bullet."
 default-run = "th095"
 
 [lib]
@@ -60,12 +60,8 @@ default = ["vulkan"]
 # Shared native platform (Wayland window/input via winit + runtime-loaded wgpu).
 platform = ["dep:winit", "dep:wgpu"]
 
-# Pure Vulkan renderer (default): no OpenGL/EGL crates are compiled.
+# Pure Vulkan renderer: this port only supports Vulkan.
 vulkan = ["platform", "wgpu/vulkan"]
-
-# Pure OpenGL/EGL fallback: no Vulkan backend is compiled.
-# Build with `--no-default-features --features gl` on hosts without Vulkan.
-gl = ["platform", "wgpu/gles"]
 
 [dependencies]
 anyhow = "1.0.104"

@@ -2,8 +2,7 @@
 
 This document records what in `th095-rs` is not "100% Rust" at the build or
 runtime boundary, what was removed in the low/medium-effort cleanup, and what
-remains as a deliberate high-effort boundary. It describes the default Vulkan
-build unless noted; the optional `gl` build swaps the GPU loader details below.
+remains as a deliberate high-effort boundary. It describes the Vulkan build.
 
 ## Ground rules kept
 
@@ -32,10 +31,9 @@ build unless noted; the optional `gl` build swaps the GPU loader details below.
 
 ### Present in `Cargo.lock` but not compiled/executed
 
-- `glow`, `khronos-egl` and related GL-only crates are resolved in
-  `Cargo.lock` for the optional `gl` feature, but are not in the default
-  Vulkan build's active cargo graph (`cargo tree -i glow` / `-i khronos-egl`
-  report no matching package in the default feature set).
+- Optional non-Vulkan backend dependencies of transitive crates (`wgpu-hal`)
+  are resolved in `Cargo.lock` for all platforms but are not in this port's
+  active Vulkan cargo graph.
 - Cross-platform target dependencies for Windows, macOS, Android and wasm
   (for example `windows-*`, `objc2-*`, `android-activity`, `js-sys`) remain in
   the lockfile because Cargo resolves them for all targets, but they are not
@@ -49,7 +47,7 @@ build unless noted; the optional `gl` build swaps the GPU loader details below.
 | `pkg-config` crate + `wayland-sys/build.rs` | `winit` -> `wayland-backend/client_system` -> `wayland-sys/client` (build-dependency) | `wayland-sys/build.rs` returns before calling `Config::new()` when feature `dlopen` is set. `winit`'s `wayland-dlopen` enables it, so **no `pkg-config` binary or library probe runs**; the helper crate is still compiled as a build-dependency. | Transitive build-dependency of `wayland-sys`; cannot be removed without replacing `winit` | high |
 | `gix` (new) | `th095` build-dependency | Pure-Rust Git reader; no `build.rs` C compilation, no external `git` process, no `pkg-config`/`cc`. | Replaces `build.rs` git subprocesses; 100% Rust | low |
 | `wayland-scanner`, `bytemuck_derive`, `thiserror-impl`, proc-macro crates | active tree | Rust proc-macros/build scripts, no C. | Pure Rust | — |
-| `ash/build.rs`, `khronos-egl/build.rs` | Vulkan (`ash`) or optional `gl` (`khronos-egl`) | `ash/build.rs` links Vulkan only with its optional `linked` feature (not enabled; it uses runtime loading). `khronos-egl/build.rs` probes EGL only with `static` (not enabled; dynamic loading). | Pure-Rust build scripts, no active C compile/link step | — |
+| `ash/build.rs` | Vulkan (`ash`) | `ash/build.rs` links Vulkan only with its optional `linked` feature (not enabled; it uses runtime loading). | Pure-Rust build script, no active C compile/link step | — |
 
 Build-script evidence: `target/debug/build/wayland-backend/*/run/stdout` is empty
 and contains no `cargo:rustc-link-lib`/`-l` output; no C object files for
@@ -74,8 +72,7 @@ Everything else is loaded dynamically at run time by third-party Rust crates:
 | --- | --- | --- | --- | --- |
 | `libwayland-client.so.0` | `winit` -> `wayland-backend/client_system` -> `wayland-sys/client` (`dlib` dlopen) | Wayland protocol transport for the window/input event loop | No low/medium safe replacement inside `winit`; requires replacing `winit` with a direct `wayland-client`/`wayland-backend` Rust backend or custom Wayland client | high |
 | `libxkbcommon.so.0` | `winit` -> `xkbcommon-dl` (`dlib` dlopen) | Keyboard keymap translation in winit | Requires direct evdev/keycode input or a pure-Rust keymap parser (xkbcommon-rs family) and replacing winit keyboard handling | high |
-| `libvulkan.so.1` (+ GPU ICD driver) | default `wgpu` -> `wgpu-hal/vulkan` -> `ash` loaded entry (`libloading`) | Vulkan rendering | Requires CPU framebuffer renderer in pure Rust or a different pure-Rust GPU API; not available as low-effort swap | high |
-| `libEGL.so.1` + GLES/GL driver | optional `gl` build -> `wgpu-hal/gles` -> `khronos-egl` dynamic + glow | OpenGL/EGL fallback rendering | Same high-effort render rewrite as above | high |
+| `libvulkan.so.1` (+ GPU ICD driver) | `wgpu` -> `wgpu-hal/vulkan` -> `ash` loaded entry (`libloading`) | Vulkan rendering | Requires CPU framebuffer renderer in pure Rust or a different pure-Rust GPU API; not available as low-effort swap | high |
 | `librenderdoc.so` (optional debug hook) | `wgpu-hal` `auxil/renderdoc.rs` via `libloading` | Only opened when RenderDoc capture is requested / already loaded (`RTLD_NOLOAD` probe); not a normal startup dependency | Can be dropped only with a wgpu feature change upstream; not loaded in normal runs | low-impact/high-upstream |
 | PulseAudio/PipeWire | `oxisound-pulse` + `pulseaudio` crate (pure Rust) | Native protocol over Unix socket `$XDG_RUNTIME_DIR/pulse/native` | Already pure Rust; no `libpulse`/ALSA library is loaded | — |
 
@@ -93,10 +90,9 @@ boundary:
 - `xkbcommon-dl` (FFI declarations + `dlib::dlopen` for libxkbcommon)
 - `dlib` (safe wrapper around `dlopen`/`dlsym` using Rust `libc` link)
 - `ash` (Vulkan FFI bindings, `libloading` for the Vulkan entry point)
-- `khronos-egl` / `glow` (optional `gl` feature; EGL/GL FFI via dynamic loading)
 - `libloading` (dynamic library loader used by `ash`/wgpu; `dlib` is separate)
 - `wgpu`/`wgpu-hal`/`wgpu-core`/`naga` (Rust GPU abstraction; runtime loads
-  Vulkan or EGL/GLES)
+  Vulkan)
 - `winit` (Rust windowing; runtime loads Wayland + XKB through the crates
   above)
 
@@ -128,8 +124,7 @@ renderer and platform rewrite while keeping safe Rust.
    text/surface copies). Keep the existing 640x480 frame abstraction and
    PNG/BMP capture; add golden pixel tests over representative draw lists and
    real-asset frames. Remove `wgpu`, `naga`, `ash`, `gpu-allocator`,
-   `khronos-egl`, `glow`, `renderdoc-sys` and the `vulkan`/`gl` feature split
-   after parity is verified.
+   `renderdoc-sys` and the `vulkan` feature after parity is verified.
 2. **Present through `wl_shm` with the Rust Wayland backend.** Replace `winit`
    with direct `wayland-client`/`wayland-backend` configured without
    `client_system`, using `wayland-backend`'s pure-Rust `rs` backend plus
@@ -155,4 +150,4 @@ renderer and platform rewrite while keeping safe Rust.
 
 After that plan the only linked runtime libraries would be the standard
 Rust/Linux runtime (`libc`, `libm`, `libgcc_s`, `ld-linux`), with no
-`winit`/`wgpu`/Vulkan/EGL or dynamic Wayland/XKB libraries.
+`winit`/`wgpu`/Vulkan or dynamic Wayland/XKB libraries.

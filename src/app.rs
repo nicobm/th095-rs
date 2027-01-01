@@ -1,5 +1,5 @@
-//! Window and frame loop on winit (Wayland-only), wgpu (pure Vulkan by default
-//! or pure OpenGL/EGL with the `gl` feature) and oxisound-pulse audio.
+//! Window and frame loop on winit (Wayland-only), wgpu (Vulkan) and
+//! oxisound-pulse audio.
 
 use std::sync::Arc;
 use std::time::Instant;

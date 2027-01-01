@@ -1,8 +1,6 @@
 //! End-to-end headless Wayland verifier for th095-rs using real
 //! 東方文花帖　～ Shoot the Bullet. assets.
-//! It tests the single backend compiled into the binary: pure Vulkan by
-//! default, or pure OpenGL/EGL when built with
-//! `--no-default-features --features gl`.
+//! It tests the Vulkan backend compiled into the binary.
 //!
 //! Usage:
 //!     cargo run --example verify_gameplay -- /path/to/th095-assets
@@ -38,8 +36,6 @@ const CASE_PAUSE: &str = "pause_menu_live";
 const CASE_SCENE_SWITCH: &str = "scene_group_switch_live";
 const CASE_RESULT: &str = "death_result_screen_live";
 const CASE_RESULT_NAV: &str = "result_menu_navigation_live";
-#[cfg(feature = "gl")]
-const CASE_GL: &str = "gl_zink_fallback_live";
 const CASE_AUDIO: &str = "live_audio_bgm_and_sfx";
 
 struct ImageStats {
@@ -360,12 +356,12 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
         assets_dir.display()
     );
 
-    println!("[1/17] {CASE_TITLE}: Capturing title screen...");
+    println!("[1/16] {CASE_TITLE}: Capturing title screen...");
     let title_png = temp_png("title");
     let title = run_case(binary, CASE_TITLE, assets_dir, &title_png, 90, 95, None, &[])?;
     ensure_rich(&title, "title")?;
 
-    println!("[2/17] {CASE_TITLE_MENU}: Moving the title menu cursor...");
+    println!("[2/16] {CASE_TITLE_MENU}: Moving the title menu cursor...");
     let title_menu_png = temp_png("title_move");
     let title_menu = run_case(
         binary,
@@ -380,7 +376,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&title_menu, "title menu cursor")?;
     ensure_diff(&title, &title_menu, "title vs title menu cursor", 1.5)?;
 
-    println!("[3/17] {CASE_SCENE_SELECT}: Opening Scene Select...");
+    println!("[3/16] {CASE_SCENE_SELECT}: Opening Scene Select...");
     let select_png = temp_png("scene_select");
     let select = run_case(
         binary,
@@ -395,7 +391,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&select, "scene select")?;
     ensure_diff(&title, &select, "title vs scene select", 10.0)?;
 
-    println!("[4/17] {CASE_SCENE_NAV}: Moving Scene Select cursor...");
+    println!("[4/16] {CASE_SCENE_NAV}: Moving Scene Select cursor...");
     let select_nav_png = temp_png("scene_select_nav");
     let select_nav = run_case(
         binary,
@@ -410,7 +406,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&select_nav, "scene select navigation")?;
     ensure_diff(&select, &select_nav, "scene select vs moved cursor", 1.5)?;
 
-    println!("[5/17] {CASE_OPTIONS}: Opening Options...");
+    println!("[5/16] {CASE_OPTIONS}: Opening Options...");
     let options_png = temp_png("options");
     let options = run_case(
         binary,
@@ -425,7 +421,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&options, "options")?;
     ensure_diff(&select, &options, "scene select vs options", 5.0)?;
 
-    println!("[6/17] {CASE_HELP}: Opening Help...");
+    println!("[6/16] {CASE_HELP}: Opening Help...");
     let help_png = temp_png("help");
     let help = run_case(
         binary,
@@ -440,7 +436,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&help, "help")?;
     ensure_diff(&options, &help, "options vs help", 0.5)?;
 
-    println!("[7/17] {CASE_MUSIC}: Opening Music Room...");
+    println!("[7/16] {CASE_MUSIC}: Opening Music Room...");
     let music_png = temp_png("music");
     let music = run_case(
         binary,
@@ -455,7 +451,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&music, "music room")?;
     ensure_diff(&help, &music, "help vs music room", 0.5)?;
 
-    println!("[8/17] {CASE_REPLAY_BROWSER}: Opening Replay browser...");
+    println!("[8/16] {CASE_REPLAY_BROWSER}: Opening Replay browser...");
     let replay_browser_png = temp_png("replay_browser");
     let replay_browser = run_case(
         binary,
@@ -470,7 +466,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&replay_browser, "replay browser")?;
     ensure_diff(&music, &replay_browser, "music room vs replay browser", 0.5)?;
 
-    println!("[9/17] {CASE_REPLAY_PLAYBACK}: Playing an archive demo replay...");
+    println!("[9/16] {CASE_REPLAY_PLAYBACK}: Playing an archive demo replay...");
     let replay_sandbox = fresh_sandbox(assets_dir, "replay_playback")?;
     write_sample_replay(&replay_sandbox, assets_dir)?;
     let replay_playback_png = temp_png("replay_playback");
@@ -498,7 +494,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_diff(&replay_browser, &replay_playback, "replay browser vs playback", 10.0)?;
     let _ = fs::remove_dir_all(&replay_sandbox);
 
-    println!("[10/17] {CASE_GAMEPLAY}: Starting scene 1-1 directly...");
+    println!("[10/16] {CASE_GAMEPLAY}: Starting scene 1-1 directly...");
     let gameplay_png = temp_png("gameplay");
     let gameplay = run_case(
         binary,
@@ -513,7 +509,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&gameplay, "gameplay scene start")?;
     ensure_diff(&title, &gameplay, "title vs gameplay", 10.0)?;
 
-    println!("[11/17] {CASE_CAPTURE}: Scripted viewfinder charge and photo capture...");
+    println!("[11/16] {CASE_CAPTURE}: Scripted viewfinder charge and photo capture...");
     let capture_sandbox = fresh_sandbox(assets_dir, "capture")?;
     let capture_png = temp_png("capture");
     let (code, log) = run_case_in_sandbox(
@@ -541,7 +537,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_diff(&gameplay, &capture, "gameplay start vs capture", 5.0)?;
     let _ = fs::remove_dir_all(&capture_sandbox);
 
-    println!("[12/17] {CASE_PAUSE}: Opening pause menu over gameplay...");
+    println!("[12/16] {CASE_PAUSE}: Opening pause menu over gameplay...");
     let pause_png = temp_png("pause");
     let pause = run_case(
         binary,
@@ -556,7 +552,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&pause, "pause menu")?;
     ensure_diff(&gameplay, &pause, "gameplay vs pause menu", 5.0)?;
 
-    println!("[13/17] {CASE_SCENE_SWITCH}: Loading a different stage group...");
+    println!("[13/16] {CASE_SCENE_SWITCH}: Loading a different stage group...");
     let scene2_png = temp_png("scene_switch");
     let scene2 = run_case(
         binary,
@@ -571,7 +567,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&scene2, "scene group switch")?;
     ensure_diff(&gameplay, &scene2, "scene 1-1 vs scene 2-1", 10.0)?;
 
-    println!("[14/17] {CASE_RESULT}: Waiting for player death and failure result screen...");
+    println!("[14/16] {CASE_RESULT}: Waiting for player death and failure result screen...");
     let result_png = temp_png("result");
     let (result, result_log) = {
         let sandbox = fresh_sandbox(assets_dir, "result")?;
@@ -602,7 +598,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&result, "failure result screen")?;
     ensure_diff(&gameplay, &result, "gameplay vs failure result", 5.0)?;
 
-    println!("[15/17] {CASE_RESULT_NAV}: Moving the failure result cursor...");
+    println!("[15/16] {CASE_RESULT_NAV}: Moving the failure result cursor...");
     let result_nav_png = temp_png("result_nav");
     let result_nav = run_case(
         binary,
@@ -617,15 +613,7 @@ fn run(assets_dir: &Path, binary: &Path) -> Result<()> {
     ensure_rich(&result_nav, "failure result navigation")?;
     ensure_diff(&result, &result_nav, "result menu vs moved cursor", 0.5)?;
 
-    #[cfg(feature = "gl")]
-    {
-        println!("[16/17] {CASE_GL}: Rendering title with the pure OpenGL/EGL backend...");
-        let gl_png = temp_png("gl");
-        let gl = run_case(binary, CASE_GL, assets_dir, &gl_png, 90, 95, None, &[])?;
-        ensure_rich(&gl, "pure OpenGL/EGL title")?;
-    }
-
-    println!("[17/17] {CASE_AUDIO}: Audio-enabled title run with BGM and menu SE...");
+    println!("[16/16] {CASE_AUDIO}: Audio-enabled title run with BGM and menu SE...");
     let audio_png = temp_png("audio");
     let audio_sandbox = fresh_sandbox(assets_dir, "audio")?;
     let (code, log) = run_case_in_sandbox(
