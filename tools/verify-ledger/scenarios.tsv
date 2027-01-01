@@ -25,7 +25,7 @@ photo_card_text_pipeline	headless	test:src/core/card.rs::encoded_card_text_is_xo
 photo_item_homing_pickup	headless	test:src/core/item.rs::spawned_item_homes_and_refills_charge_on_pickup	Charge item homing and scored/unscored pickup refill
 fps_lag_slow_rate_sampler	headless	test:src/pacer.rs::fps_sampler_tracks_full_speed_and_lag	Live FPS sampling, reset gating and slow-rate lag accumulation
 asset_installer_transaction	headless	test:src/installer.rs::verify_and_install_directory	Asset folder verification and rootless installation
-cli_version_identity	headless	test:src/version.rs::version_label_contains_package_and_build_identity	CLI/version banner with commit identity and no assets
+cli_version_identity	headless	test:src/version.rs::version_label_contains_build_identity	CLI/version banner with commit identity and no assets
 title_boot_render	live-assets	example:tools/verify_gameplay.rs::title_boot_render	Headless real-asset title capture with non-black/luma/color assertions
 title_menu_navigation_live	live-assets	example:tools/verify_gameplay.rs::title_menu_navigation_live	Scripted title cursor move with pixel diff
 scene_select_live	live-assets	example:tools/verify_gameplay.rs::scene_select_live	Title confirm enters original Scene Select artwork with pixel diff

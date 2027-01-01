@@ -740,7 +740,7 @@ pub fn print_cli_help() {
            th095 [--assets <DIR>]              Launch the game\n\
            th095 install <DIR_OR_ZIP>          Verify & install assets + .desktop to ~/.local\n\
            th095 verify <DIR_OR_ZIP>           Verify assets without writing anything\n\
-           th095 --version                     Show version and build commit\n\
+           th095 --version                     Show build commit\n\
            th095 --help                        Show this help message"
     );
 }

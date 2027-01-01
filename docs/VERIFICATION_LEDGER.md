@@ -172,7 +172,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | Photo item homing and charge pickup | gameplay | `test:src/core/item.rs::spawned_item_homes_and_refills_charge_on_pickup` | covered | Launch scatter, homing branch and scored/unscored charge refill |
 | FPS/lag slow-rate sampler | timing | `test:src/pacer.rs::fps_sampler_tracks_full_speed_and_lag` | covered | 0.5-second FPS sampling, reset gating and lag accumulation |
 | Asset verification and install transaction | cli | `test:src/installer.rs::verify_and_install_directory` | covered | Folder/zip verification, atomic install and desktop entry |
-| CLI version identity | cli | `test:src/version.rs::version_label_contains_package_and_build_identity` | covered | Version banner includes package and build commit without assets |
+| CLI version identity | cli | `test:src/version.rs::version_label_contains_build_identity` | covered | Version banner includes build commit without assets |
 | Photo front countdown HUD formatting | gameplay | `test:src/core/front.rs::timer_display_values_match_seconds_and_fraction_formatting` | covered | Timer seconds/fraction formatting, alpha fade and warning interrupts |
 
 ### Required scenario coverage
@@ -205,7 +205,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | photo_item_homing_pickup | headless | `test:src/core/item.rs::spawned_item_homes_and_refills_charge_on_pickup` | covered | Charge item homing and scored/unscored pickup refill |
 | fps_lag_slow_rate_sampler | headless | `test:src/pacer.rs::fps_sampler_tracks_full_speed_and_lag` | covered | Live FPS sampling, reset gating and slow-rate lag accumulation |
 | asset_installer_transaction | headless | `test:src/installer.rs::verify_and_install_directory` | covered | Asset folder verification and rootless installation |
-| cli_version_identity | headless | `test:src/version.rs::version_label_contains_package_and_build_identity` | covered | CLI/version banner with commit identity and no assets |
+| cli_version_identity | headless | `test:src/version.rs::version_label_contains_build_identity` | covered | CLI/version banner with commit identity and no assets |
 | title_boot_render | live-assets | `example:tools/verify_gameplay.rs::title_boot_render` | covered | Headless real-asset title capture with non-black/luma/color assertions |
 | title_menu_navigation_live | live-assets | `example:tools/verify_gameplay.rs::title_menu_navigation_live` | covered | Scripted title cursor move with pixel diff |
 | scene_select_live | live-assets | `example:tools/verify_gameplay.rs::scene_select_live` | covered | Title confirm enters original Scene Select artwork with pixel diff |
