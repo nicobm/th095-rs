@@ -8,6 +8,10 @@
 
 #![forbid(unsafe_code)]
 
+/// Canonical visible game title: kanji title, U+3000 full-width space,
+/// U+FF5E fullwidth tilde, ASCII space and official English subtitle.
+pub const GAME_TITLE: &str = "東方文花帖　～ Shoot the Bullet.";
+
 pub mod app;
 pub mod audio;
 pub mod core;

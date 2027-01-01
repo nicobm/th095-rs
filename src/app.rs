@@ -5874,9 +5874,9 @@ fn print_startup_status(r: &mut Running) {
     let mut report_lines = Vec::with_capacity(7);
 
     report_lines.push(format!(
-        "{} — {}",
+        "{} — {} (v1.02a)",
         crate::version::label(),
-        WINDOW_TITLE
+        crate::GAME_TITLE
     ));
     if let Some(adapter) = video_adapter {
         report_lines.push(format!(
